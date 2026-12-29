@@ -535,6 +535,7 @@ void PlatformInitialize()
 
 		[NSApp finishLaunching];
 		[NSApp activateIgnoringOtherApps:YES];
+		InitializeJoysticks();
 		applicationInitialized = true;
 	}
 }

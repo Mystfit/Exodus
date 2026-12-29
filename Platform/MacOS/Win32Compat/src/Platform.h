@@ -51,6 +51,8 @@ struct PlatformMenuItem
 	void* submenu;
 };
 
+struct PlatformFileFilter { std::wstring name; std::vector<std::string> extensions; };
+
 // Callbacks implemented by the portable code
 void Win32HandleEvent(const PlatformEvent& event);
 void Win32PaintWindow(void* owner, CGContextRef context, const PlatformRect& dirtyRect);
@@ -104,5 +106,18 @@ void PlatformSetClipboardText(const std::wstring& text);
 
 // Dialogs. These run the message loop, and only return when the dialog is closed.
 int PlatformShowMessageBox(const std::wstring& text, const std::wstring& caption, unsigned int type);
+bool PlatformShowOpenDialog(const std::vector<PlatformFileFilter>& filters, const std::string& directory, std::string& path);
+bool PlatformShowSaveDialog(const std::vector<PlatformFileFilter>& filters, const std::string& directory, const std::string& defaultExtension, std::string& path);
+bool PlatformShowFolderDialog(const std::string& title, const std::string& directory, std::string& path);
+void PlatformOpenUrl(const std::string& url);
+
+// Joysticks. These can be called from any thread.
+struct PlatformJoystick { bool connected; std::wstring name; float axes[6]; bool hasPov; int povAngle; uint32_t buttons; int buttonCount; };
+PlatformJoystick PlatformGetJoystick(unsigned int index);
+
+// OpenGL. Contexts can be used from any thread.
+void* PlatformCreateGLContext();
+void PlatformDestroyGLContext(void* context);
+bool PlatformMakeGLContextCurrent(void* context);
 
 #endif
