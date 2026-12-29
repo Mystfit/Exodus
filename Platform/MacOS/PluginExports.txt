@@ -1,0 +1,6 @@
+_GetInterfaceVersio[n]
+_GetDeviceEntr[y]
+_GetExtensionEntr[y]
+_GetSystemEntr[y]
+__ZTI[0-9]*I[A-Z]*
+__ZTS[0-9]*I[A-Z]*
