@@ -16,7 +16,7 @@
 
 // Ugly workarounds for a silly 64-bit portability warning problem in winuser.h. Issue
 // acknowledged by Microsoft. Waiting for SDK update to fix problem as of September 2008.
-#ifndef _WIN64
+#if defined(_WIN32) && !defined(_WIN64)
 #undef GetWindowLongPtr
 #undef SetWindowLongPtr
 #ifdef UNICODE

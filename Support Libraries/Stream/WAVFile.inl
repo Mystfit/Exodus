@@ -135,6 +135,7 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 		return false;
 	}
 
+#ifdef _WIN32
 	// Create and initialize the MMIOINFO structure, passing in the already open native
 	// file handle for the target.
 	MMIOINFO mmioInfo;
@@ -144,6 +145,10 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 
 	// Open an MMIO file handle for the target file we've already loaded
 	_mmioHandle = mmioOpen(NULL, &mmioInfo, 0);
+#else
+	// The compatibility layer allows an existing file handle to be used directly
+	_mmioHandle = Win32CompatMmioOpenHandle(fileHandle);
+#endif
 	if (_mmioHandle == NULL)
 	{
 		return false;

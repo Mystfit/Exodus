@@ -1,4 +1,5 @@
 #include "CrashReport.h"
+#ifdef _WIN32
 #include "WindowsSupport/WindowsSupport.pkg"
 #include "Stream/Stream.pkg"
 #include "ZIP/ZIP.pkg"
@@ -224,3 +225,11 @@ bool RegisterMinidumpExceptionHandler(const std::wstring& minidumpName, const st
 
 	return true;
 }
+#else
+//----------------------------------------------------------------------------------------------------------------------
+bool RegisterMinidumpExceptionHandler(const std::wstring& minidumpName, const std::wstring& minidumpPath, bool largeMinidump)
+{
+	// macOS generates a report under ~/Library/Logs/DiagnosticReports when a process crashes, so there's nothing to do.
+	return true;
+}
+#endif

@@ -5,7 +5,9 @@
 #include <iostream>
 #include <fstream>
 #include <fcntl.h>
+#ifdef _WIN32
 #include <io.h>
+#endif
 #include <vector>
 #include <dwmapi.h>
 
@@ -199,6 +201,7 @@ void DPIGetScreenScaleFactors(float& dpiScaleX, float& dpiScaleY)
 //----------------------------------------------------------------------------------------------------------------------
 void BindCrtHandlesToStdHandles(bool bindStdIn, bool bindStdOut, bool bindStdErr)
 {
+#ifdef _WIN32
 	// Re-initialize the C runtime "FILE" handles with clean handles bound to "nul". We do this because it has been
 	// observed that the file number of our standard handle file objects can be assigned internally to a value of -2
 	// when not bound to a valid target, which represents some kind of unknown internal invalid state. In this state our
@@ -307,6 +310,7 @@ void BindCrtHandlesToStdHandles(bool bindStdIn, bool bindStdOut, bool bindStdErr
 		std::wcerr.clear();
 		std::cerr.clear();
 	}
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------

@@ -1,7 +1,11 @@
 #include "Threading.h"
 #include "DataConversion/DataConversion.pkg"
 #include "WindowsSupport/WindowsSupport.pkg"
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 
+#ifdef _WIN32
 //----------------------------------------------------------------------------------------------------------------------
 // The following code comes from Microsoft. It uses a special custom exception which is
 // recognized by Visual Studio and some other debuggers to set the thread name in the
@@ -45,12 +49,18 @@ static void SetThreadName(DWORD dwThreadID, char* threadName)
 
 //----------------------------------------------------------------------------------------------------------------------
 // Threading functions
+#endif
+
 //----------------------------------------------------------------------------------------------------------------------
 void SetCallingThreadName(const std::wstring& threadName)
 {
 	std::string threadNameConverted = UTF16ToUTF8(threadName);
 	if (!threadNameConverted.empty())
 	{
+#ifdef _WIN32
 		SetThreadName((DWORD)-1, &threadNameConverted[0]);
+#else
+		pthread_setname_np(threadNameConverted.c_str());
+#endif
 	}
 }

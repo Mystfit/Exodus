@@ -59,6 +59,9 @@ std::wstring PathGetDirectory(const std::wstring& path)
 bool PathIsRelativePath(const std::wstring& path)
 {
 	bool absolutePath = false;
+#ifndef _WIN32
+	absolutePath |= (!path.empty() && (path[0] == L'/'));
+#endif
 	if (path.size() >= 2)
 	{
 		absolutePath |= ((path[0] == L'\\') && (path[1] == L'\\'));
@@ -80,7 +83,11 @@ std::wstring PathCombinePaths(const std::wstring& pathHead, const std::wstring& 
 		wchar_t lastCharInHead = *pathHead.rbegin();
 		if ((lastCharInHead != L'\\') && (lastCharInHead != L'/'))
 		{
+#ifdef _WIN32
 			combinedPath += L'\\';
+#else
+			combinedPath += L'/';
+#endif
 		}
 	}
 	combinedPath += pathTail;
@@ -146,6 +153,14 @@ std::vector<std::wstring> SplitPathIntoComponents(const std::wstring& path)
 	const std::wstring directorySeparators = L"\\/";
 	std::vector<std::wstring> pathElements;
 	std::wstring::size_type currentPos = 0;
+#ifndef _WIN32
+	// If this is an absolute path, include the root directory as the first path element, in the same way that a drive
+	// letter would appear in an absolute path on Windows.
+	if (!PathIsRelativePath(path))
+	{
+		pathElements.push_back(L"/");
+	}
+#endif
 	while (currentPos != std::wstring::npos)
 	{
 		// If this appears to be a UNC path, and we're looking at the first path element,
@@ -158,6 +173,7 @@ std::vector<std::wstring> SplitPathIntoComponents(const std::wstring& path)
 		//##FIX## The above functions that retrieve file and directory components don't
 		// take the path prefix into account, and may return bad information.
 		std::wstring::size_type searchPos = currentPos;
+#ifdef _WIN32
 		if ((searchPos == 0) && (PathStartsWithBasePath(L"\\\\", path) || PathStartsWithBasePath(L"//", path)))
 		{
 			std::wstring::size_type hostNameSeparatorPos = path.find_first_of(directorySeparators, currentPos + 2);
@@ -167,6 +183,7 @@ std::vector<std::wstring> SplitPathIntoComponents(const std::wstring& path)
 				searchPos = volumeNameSeparatorPos;
 			}
 		}
+#endif
 
 		// Extract the next path element
 		std::wstring::size_type separatorPos = path.find_first_of(directorySeparators, searchPos);

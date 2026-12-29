@@ -1687,7 +1687,11 @@ bool ExodusInterface::LoadAssembliesFromFolder(const std::wstring& folderPath)
 bool ExodusInterface::LoadAssembliesFromFolderSynchronous(const std::wstring& folderPath)
 {
 	// Begin the folder search
+#ifdef _WIN32
 	std::wstring fileSearchString = PathCombinePaths(folderPath, L"*.dll");
+#else
+	std::wstring fileSearchString = PathCombinePaths(folderPath, L"*.dylib");
+#endif
 	WIN32_FIND_DATA findData;
 	HANDLE findFileHandle;
 	findFileHandle = FindFirstFile(fileSearchString.c_str(), &findData);
