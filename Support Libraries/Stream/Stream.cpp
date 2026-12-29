@@ -2469,7 +2469,7 @@ void Stream<B>::ConvertUnicodeCodePointToUTF32(const typename B::UnicodeCodePoin
 	}
 	else
 	{
-		target = ((unsigned int)(source.codeUnit1 & 0x03FF) << 10) | (unsigned int)(source.codeUnit2 & 0x3FF);
+		target = 0x10000 + (((unsigned int)(source.codeUnit1 & 0x03FF) << 10) | (unsigned int)(source.codeUnit2 & 0x3FF));
 	}
 }
 
