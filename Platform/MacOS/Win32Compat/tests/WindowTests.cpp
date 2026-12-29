@@ -66,8 +66,9 @@ TEST(WindowCanBeDestroyedByItsOwnMessage)
 
 	hwnd = CreateTestWindow();
 	child = CreateTestWindow(hwnd);
+	HWND button = CreateWindowEx(0, L"Button", L"Test", WS_CHILD, 0, 0, 10, 10, child, nullptr, nullptr, nullptr);
 	CHECK(SendMessage(child, WM_APP + 1, 0, 0) == 1);
-	CHECK(!IsWindow(hwnd) && !IsWindow(child));
+	CHECK(!IsWindow(hwnd) && !IsWindow(child) && !IsWindow(button));
 	ProcessMessages();
 }
 

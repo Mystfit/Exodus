@@ -111,6 +111,9 @@ template<class F> auto CallOnMainThread(F function) -> decltype(function())
 }
 #define WIN32COMPAT_MARSHAL(call) if (!IsMainThread()) return CallOnMainThread([&] { return call; })
 
+// Defined in Controls.cpp
+void RegisterStandardControls();
+
 // Defined in ScrollBars.cpp
 void DrawArrow(HDC hdc, int centerX, int centerY, bool vertical, bool forward, COLORREF color);
 void DrawScrollBar(HDC hdc, const RECT& rect, bool vertical, const ScrollBarState& state, bool enabled);

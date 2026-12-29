@@ -1228,6 +1228,7 @@ void InitializeWindowSystem()
 	if (initialized) return;
 	initialized = true;
 	PlatformInitialize();
+	RegisterStandardControls();
 	desktopWindow = new Window();
 	desktopWindow->procedure = DefWindowProc;
 	desktopWindow->windowClass = new WindowClass{L"#32769", nullptr, DefWindowProc, 0, 0, nullptr, nullptr, nullptr};
