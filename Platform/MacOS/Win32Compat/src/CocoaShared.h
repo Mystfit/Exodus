@@ -15,5 +15,6 @@ PlatformRect FromCocoaRect(NSRect rect);
 NSRect ToCocoaRect(const PlatformRect& rect);
 
 void UpdateDisplayScale(); // Called when a display is added, removed, or changed
+void CancelMouseTracking(); // Called before showing a menu or dialog, as we won't be notified when the mouse is released.
 
 #endif
