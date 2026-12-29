@@ -46,7 +46,16 @@ bool HierarchicalStorageTree::LoadTree(Stream::IStream& source)
 	}
 
 	// Create a new expat XML parser
+#ifdef _WIN32
+	const char* parserData = (const char*)&buffer[0];
+	int parserDataSize = (int)(buffer.size() * sizeof(wchar_t));
 	XML_Parser parser = XML_ParserCreate(NULL);
+#else
+	std::string encodedBuffer = UTF16ToUTF8(buffer);
+	const char* parserData = encodedBuffer.c_str();
+	int parserDataSize = (int)encodedBuffer.size();
+	XML_Parser parser = XML_ParserCreate("UTF-8");
+#endif
 	if (parser == 0)
 	{
 		return false;
@@ -59,7 +68,7 @@ bool HierarchicalStorageTree::LoadTree(Stream::IStream& source)
 
 	// Parse the XML data
 	_currentNodeDuringLoad = 0;
-	if (XML_Parse(parser, (char*)&buffer[0], (int)(buffer.size() * sizeof(wchar_t)), 1) != XML_STATUS_OK)
+	if (XML_Parse(parser, parserData, parserDataSize, 1) != XML_STATUS_OK)
 	{
 		// If XML parsing failed, set the error string, and return false.
 		std::wstringstream errorStream;
@@ -202,15 +211,15 @@ void XMLCALL HierarchicalStorageTree::LoadStartElement(void *userData, const XML
 		tree->_currentNodeDuringLoad = node;
 	}
 
-	node->SetName(std::wstring(aname));
+	node->SetName(ConvertParserText(aname));
 	while (*aatts != 0)
 	{
 		std::wstring name;
 		std::wstring value;
-		name = (*(aatts++));
+		name = ConvertParserText(*(aatts++));
 		if (*aatts != 0)
 		{
-			value = (*(aatts++));
+			value = ConvertParserText(*(aatts++));
 			node->CreateAttribute(name, value);
 		}
 	}
@@ -237,13 +246,16 @@ void XMLCALL HierarchicalStorageTree::LoadData(void *userData, const XML_Char *s
 	{
 		data = tree->_currentNodeDuringLoad->GetData();
 	}
-	for (int i = 0; i < len; ++i)
+	std::wstring text = ConvertParserText(std::basic_string<XML_Char>(s, (size_t)len));
+	for (size_t i = 0; i < text.size(); ++i)
 	{
 		// Exclude all characters that are not printable, and exclude all whitespace
-		// characters with the exception of space.
-		if ((iswprint(*(s + i)) != 0) && ((iswspace(*(s + i)) == 0) || (*(s + i) == L' ')))
+		// characters with the exception of space. Both halves of a surrogate pair are retained, as they can't be
+		// classified separately.
+		bool isSurrogate = ((text[i] & 0xF800) == 0xD800);
+		if (isSurrogate || ((iswprint(text[i]) != 0) && ((iswspace(text[i]) == 0) || (text[i] == L' '))))
 		{
-			data.push_back(*(s + i));
+			data.push_back(text[i]);
 		}
 	}
 	if (tree->_currentNodeDuringLoad->IsAttributePresent(L"BinaryDataPresent"))

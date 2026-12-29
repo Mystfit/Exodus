@@ -1,10 +1,15 @@
 #ifndef __HIERARCHICALSTORAGETREE_H__
 #define __HIERARCHICALSTORAGETREE_H__
 #define XML_STATIC
+// Expat only supports using wchar_t for text where it's a UTF-16 code unit, as it is on Windows. On all other platforms,
+// text is passed to and from expat using UTF-8 encoding.
+#ifdef _WIN32
 #define XML_UNICODE_WCHAR_T
+#endif
 #include <expat.h>
 #include "HierarchicalStorageInterface/HierarchicalStorageInterface.pkg"
 #include "HierarchicalStorageNode.h"
+#include "DataConversion/DataConversion.pkg"
 #include <vector>
 
 class HierarchicalStorageTree :public IHierarchicalStorageTree
@@ -39,6 +44,11 @@ private:
 	static void XMLCALL LoadStartElement(void *userData, const XML_Char *aname, const XML_Char **aatts);
 	static void XMLCALL LoadEndElement(void *userData, const XML_Char *aname);
 	static void XMLCALL LoadData(void *userData, const XML_Char *s, int len);
+#ifdef _WIN32
+	static inline std::wstring ConvertParserText(const std::wstring& text) { return text; }
+#else
+	static inline std::wstring ConvertParserText(const std::string& text) { return UTF8ToUTF16(text); }
+#endif
 
 	// Reserved character substitution functions
 	bool IsCharacterReserved(wchar_t character) const;
