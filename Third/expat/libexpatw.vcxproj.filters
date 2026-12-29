@@ -18,6 +18,12 @@
     <ClCompile Include="$(CurrentThirdProjectContentPath)lib\xmlparse.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="$(CurrentThirdProjectContentPath)lib\random_rand_s.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="$(CurrentThirdProjectContentPath)lib\xcs.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="$(CurrentThirdProjectContentPath)lib\xmlrole.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -44,6 +50,15 @@
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\expat_external.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="expat_config.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\fallthrough.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\hash_table.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\iasciitab.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -53,7 +68,16 @@
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\latin1tab.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\memory_sanitizer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\nametab.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\random_rand_s.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\siphash.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\utf8tab.h">
@@ -69,6 +93,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\winconfig.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\xcs.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

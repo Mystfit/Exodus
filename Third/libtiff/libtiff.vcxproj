@@ -452,6 +452,7 @@
     <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_fax3sm.c" />
     <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_flush.c" />
     <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_getimage.c" />
+    <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_hash_set.c" />
     <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_jbig.c" />
     <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_jpeg.c" />
     <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_jpeg_12.c" />
@@ -478,15 +479,14 @@
   <ItemGroup>
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\t4.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiff.h" />
-    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiffconf.h" />
-    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiffconf.wince.h" />
+    <ClInclude Include="tiffconf.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiffio.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiffiop.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiffvers.h" />
-    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_config.h" />
-    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_config.wince.h" />
+    <ClInclude Include="tif_config.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_dir.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_fax3.h" />
+    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_hash_set.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_predict.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\uvcode.h" />
   </ItemGroup>

@@ -449,6 +449,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="$(CurrentThirdProjectContentPath)lib\xmlparse.c" />
+    <ClCompile Include="$(CurrentThirdProjectContentPath)lib\random_rand_s.c" />
+    <ClCompile Include="$(CurrentThirdProjectContentPath)lib\xcs.c" />
     <ClCompile Include="$(CurrentThirdProjectContentPath)lib\xmlrole.c" />
     <ClCompile Include="$(CurrentThirdProjectContentPath)lib\xmltok.c" />
     <ClCompile Include="$(CurrentThirdProjectContentPath)lib\xmltok_impl.c" />
@@ -459,12 +461,19 @@
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\asciitab.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\expat.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\expat_external.h" />
+    <ClInclude Include="expat_config.h" />
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\fallthrough.h" />
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\hash_table.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\iasciitab.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\internal.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\latin1tab.h" />
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\memory_sanitizer.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\nametab.h" />
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\random_rand_s.h" />
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\siphash.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\utf8tab.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\winconfig.h" />
+    <ClInclude Include="$(CurrentThirdProjectContentPath)lib\xcs.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\xmlrole.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\xmltok.h" />
     <ClInclude Include="$(CurrentThirdProjectContentPath)lib\xmltok_impl.h" />

@@ -76,7 +76,7 @@ private:
 		return size;
 	}
 
-	static uint64 SeekProc(thandle_t fd, uint64 off, int whence)
+	static uint64_t SeekProc(thandle_t fd, uint64_t off, int whence)
 	{
 		TIFFStreamManager* obj = (TIFFStreamManager*)fd;
 		Stream::IStream::SizeType newStreamPos = 0;
@@ -96,7 +96,7 @@ private:
 		}
 
 		obj->stream.SetStreamPos(newStreamPos);
-		return (uint64)newStreamPos;
+		return (uint64_t)newStreamPos;
 	}
 
 	static int CloseProc(thandle_t fd)
@@ -104,10 +104,10 @@ private:
 		return 0;
 	}
 
-	static uint64 SizeProc(thandle_t fd)
+	static uint64_t SizeProc(thandle_t fd)
 	{
 		TIFFStreamManager* obj = (TIFFStreamManager*)fd;
-		return (uint64)obj->stream.Size();
+		return (uint64_t)obj->stream.Size();
 	}
 
 	static int MapProc(thandle_t fd, void** pbase, toff_t* psize)

@@ -62,8 +62,13 @@ bool HierarchicalStorageTree::LoadTree(Stream::IStream& source)
 	if (XML_Parse(parser, (char*)&buffer[0], (int)(buffer.size() * sizeof(wchar_t)), 1) != XML_STATUS_OK)
 	{
 		// If XML parsing failed, set the error string, and return false.
+#if (XML_MAJOR_VERSION > 2) || ((XML_MAJOR_VERSION == 2) && (XML_MINOR_VERSION >= 9))
+		unsigned long long errorLineNumber = XML_GetCurrentLineNumber64(parser);
+#else
+		unsigned long long errorLineNumber = XML_GetCurrentLineNumber(parser);
+#endif
 		std::wstringstream errorStream;
-		errorStream << XML_ErrorString(XML_GetErrorCode(parser)) << L" at line " << XML_GetCurrentLineNumber(parser);
+		errorStream << XML_ErrorString(XML_GetErrorCode(parser)) << L" at line " << errorLineNumber;
 		_errorString = errorStream.str();
 		XML_ParserFree(parser);
 		return false;

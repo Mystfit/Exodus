@@ -63,6 +63,9 @@
     <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_getimage.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_hash_set.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="$(CurrentThirdProjectContentPath)libtiff\tif_jbig.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -134,10 +137,7 @@
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\t4.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_config.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_config.wince.h">
+    <ClInclude Include="tif_config.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_dir.h">
@@ -146,16 +146,16 @@
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_fax3.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_hash_set.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tif_predict.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiff.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiffconf.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiffconf.wince.h">
+    <ClInclude Include="tiffconf.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="$(CurrentThirdProjectContentPath)libtiff\tiffio.h">

@@ -672,13 +672,13 @@ bool Image::LoadTIFFImage(Stream::IStream& stream)
 	TIFF* tif = manager.Open("Test", "r");
 	if (tif != 0)
 	{
-		uint32 newImageWidth;
-		uint32 newImageHeight;
+		uint32_t newImageWidth;
+		uint32_t newImageHeight;
 		TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &newImageWidth);
 		TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &newImageHeight);
 
 		unsigned int pixelCount = (unsigned int)(newImageWidth * newImageHeight);
-		uint32* rawPixelData = new uint32[pixelCount];
+		uint32_t* rawPixelData = new uint32_t[pixelCount];
 		if (TIFFReadRGBAImage(tif, newImageWidth, newImageHeight, rawPixelData, 0) != 0)
 		{
 			// Apply the new image format
@@ -690,7 +690,7 @@ bool Image::LoadTIFFImage(Stream::IStream& stream)
 				unsigned int writeYPos = ((_imageHeight - 1) - ypos);
 				for (unsigned int xpos = 0; xpos < _imageWidth; ++xpos)
 				{
-					uint32 pixel = rawPixelData[(ypos * _imageWidth) + xpos];
+					uint32_t pixel = rawPixelData[(ypos * _imageWidth) + xpos];
 					unsigned char r = (unsigned char)TIFFGetR(pixel);
 					unsigned char g = (unsigned char)TIFFGetG(pixel);
 					unsigned char b = (unsigned char)TIFFGetB(pixel);
