@@ -11,6 +11,7 @@ project(Exodus LANGUAGES C CXX)
 if(NOT APPLE)
 	message(FATAL_ERROR "The CMake build only supports macOS. Use Exodus.sln to build Exodus on Windows.")
 endif()
+enable_language(OBJCXX)
 
 # The "Build" directory holds files for the Visual Studio projects. The file system is normally case insensitive on
 # macOS, so using the common "build" directory would mix the build output with those files.
@@ -28,6 +29,7 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_OBJCXX_STANDARD 17)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -45,12 +47,12 @@ endfunction()
 #-----------------------------------------------------------------------------------------------------------------------
 # Win32 compatibility layer
 #-----------------------------------------------------------------------------------------------------------------------
-file(GLOB WIN32COMPAT_SOURCES CONFIGURE_DEPENDS "${WIN32COMPAT_DIR}/src/*.cpp" "${WIN32COMPAT_DIR}/src/*.h")
+file(GLOB WIN32COMPAT_SOURCES CONFIGURE_DEPENDS "${WIN32COMPAT_DIR}/src/*.cpp" "${WIN32COMPAT_DIR}/src/*.mm" "${WIN32COMPAT_DIR}/src/*.h")
 add_library(Win32CompatObjects OBJECT ${WIN32COMPAT_SOURCES})
 target_include_directories(Win32CompatObjects PUBLIC "${WIN32COMPAT_DIR}/include")
 target_compile_definitions(Win32CompatObjects PUBLIC UNICODE _UNICODE)
-target_compile_options(Win32CompatObjects PRIVATE -Wall -fvisibility=hidden)
-target_link_libraries(Win32CompatObjects PUBLIC Threads::Threads)
+target_compile_options(Win32CompatObjects PRIVATE -Wall -fvisibility=hidden $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+target_link_libraries(Win32CompatObjects PUBLIC Threads::Threads "-framework Cocoa" "-framework CoreText")
 
 add_library(Win32Compat SHARED $<TARGET_OBJECTS:Win32CompatObjects>)
 target_include_directories(Win32Compat PUBLIC "${WIN32COMPAT_DIR}/include")
@@ -66,8 +68,10 @@ enable_testing()
 function(win32compat_test name)
 	list(TRANSFORM ARGN PREPEND "${WIN32COMPAT_DIR}/tests/" OUTPUT_VARIABLE sources)
 	add_executable(${name} ${sources} "${WIN32COMPAT_DIR}/tests/Test.h")
+	target_compile_options(${name} PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 	target_include_directories(${name} PRIVATE "${WIN32COMPAT_DIR}/src")
 	target_link_libraries(${name} PRIVATE Win32CompatObjects)
 	add_test(NAME ${name} COMMAND ${name})
 endfunction()
 win32compat_test(KernelTests KernelTests.cpp)
+win32compat_test(DrawingTests DrawingTests.cpp)
