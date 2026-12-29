@@ -1020,12 +1020,12 @@ public:
 	inline std::array<ElementType, ArraySize> MarshalTo() const
 	{
 		std::array<ElementType, ArraySize> result;
-		MarshalToInternal<true>(result);
+		MarshalToInternal(result);
 		return result;
 	}
 	inline void MarshalTo(std::array<ElementType, ArraySize>& targetObject) const
 	{
-		MarshalToInternal<true>(targetObject);
+		MarshalToInternal(targetObject);
 	}
 
 	// Capacity methods

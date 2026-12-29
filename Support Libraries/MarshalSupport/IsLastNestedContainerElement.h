@@ -80,8 +80,8 @@ private:
 	static no check(std::tuple<Args...>*);
 #endif
 #ifdef MARSHALSUPPORT_CPP11SUPPORTED
-	template<class T, class Deleter>
-	static no check(std::unique_ptr<T, Deleter>*);
+	template<class ElementType, class Deleter>
+	static no check(std::unique_ptr<ElementType, Deleter>*);
 #endif
 	template<class ElementType>
 	static yes check(ElementType*);
