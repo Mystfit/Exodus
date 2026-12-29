@@ -52,3 +52,6 @@ Third/
 
 # Miscellaneous files to ignore
 Exodus/Resources/Unused/
+
+# CMake build output on macOS
+/build-macos/
