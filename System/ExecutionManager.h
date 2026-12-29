@@ -5,6 +5,7 @@
 #include "ThreadLib/ThreadLib.pkg"
 #include "DeviceContext.h"
 #include "IExecutionSuspendManager.h"
+#include <thread>
 #include <vector>
 #include <mutex>
 

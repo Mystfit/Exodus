@@ -1,5 +1,6 @@
 #include "ViewManager.h"
 #include "DataConversion/DataConversion.pkg"
+#include <algorithm>
 
 //----------------------------------------------------------------------------------------------------------------------
 // Constants

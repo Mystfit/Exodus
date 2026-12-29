@@ -5,8 +5,8 @@
 // definitions from windef.h
 #define NOMINMAX
 #include <Windows.h>
-#include <gl\GL.h>
-#include <gl\GLU.h>
+#include <gl/GL.h>
+#include <gl/GLU.h>
 #include <Uxtheme.h>
 #include <string>
 #include <list>

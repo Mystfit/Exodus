@@ -105,5 +105,6 @@ protected:
 };
 IHierarchicalStorageNode::~IHierarchicalStorageNode() { }
 
+#include "IHierarchicalStorageAttribute.h"
 #include "IHierarchicalStorageNode.inl"
 #endif
