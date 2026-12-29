@@ -570,7 +570,7 @@ void ImageView::UpdateImage()
 			{
 				// Calculate the current FPS
 				LONGLONG ticksSinceLastFPSCounterUpdate = newFrameTickCount.QuadPart - _lastFPSCounterUpdateTickCount.QuadPart;
-				double framesPerSecond = (double)_framesRenderedSinceLastFPSCounterUpdate / ((double)_counterFrequency.QuadPart / (double)ticksSinceLastFPSCounterUpdate);
+				double framesPerSecond = (double)_framesRenderedSinceLastFPSCounterUpdate / ((double)ticksSinceLastFPSCounterUpdate / (double)_counterFrequency.QuadPart);
 
 				// Display a string value representing the current FPS on the status bar
 				std::wstringstream framesPerSecondStringStream;
