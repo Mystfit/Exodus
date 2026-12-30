@@ -59,8 +59,11 @@ void SetCallingThreadName(const std::wstring& threadName)
 	{
 #ifdef _WIN32
 		SetThreadName((DWORD)-1, &threadNameConverted[0]);
-#else
+#elif defined(__APPLE__)
 		pthread_setname_np(threadNameConverted.c_str());
+#else
+		// Linux allows a maximum of 15 characters
+		pthread_setname_np(pthread_self(), threadNameConverted.substr(0, 15).c_str());
 #endif
 	}
 }

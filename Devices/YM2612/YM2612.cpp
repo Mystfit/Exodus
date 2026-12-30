@@ -1,5 +1,6 @@
 #include "YM2612.h"
 #include "DataConversion/DataConversion.pkg"
+#include <cmath>
 #include <functional>
 #include <thread>
 //##DEBUG##

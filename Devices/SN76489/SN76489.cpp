@@ -1,4 +1,5 @@
 #include "SN76489.h"
+#include <cmath>
 #include <sstream>
 #include <thread>
 #include <functional>
