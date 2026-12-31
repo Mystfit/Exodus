@@ -97,6 +97,11 @@ public:
 	bool SaveState(const std::string& path, bool debuggerState = false);
 	bool LoadState(const std::string& path, bool debuggerState = false);
 
+	// Saves only the breakpoints and watchpoints. If there aren't any, this deletes the file instead. Loading replaces the current
+	// ones, and if the file doesn't exist or can't be read, there won't be any.
+	bool SaveBreakpoints(const std::string& path) const;
+	bool LoadBreakpoints(const std::string& path);
+
 	// Controller functions. Call SendButtonChanges regularly while the system is running. Changes which are made while it's
 	// stopped are sent when it runs again.
 	bool SetControllerType(unsigned int port, ControllerType type);

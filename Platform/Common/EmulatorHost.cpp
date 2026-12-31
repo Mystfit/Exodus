@@ -806,6 +806,112 @@ bool EmulatorHost::LoadState(const std::string& path, bool debuggerState)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+// Breakpoint files
+//----------------------------------------------------------------------------------------------------------------------
+// A processor's part of a debugger state contains these. It only changes the settings which are present, so with everything else
+// removed, loading it leaves the other settings alone.
+static const wchar_t* const BreakpointListNames[] = {L"BreakpointList", L"WatchpointList"};
+
+bool EmulatorHost::SaveBreakpoints(const std::string& path) const
+{
+	HierarchicalStorageTree tree;
+	tree.GetRootNode().SetName(L"Breakpoints");
+	bool empty = true;
+	std::vector<IProcessor*> processors = GetProcessors();
+	for (IProcessor* processor : processors)
+	{
+		IHierarchicalStorageNode& node = tree.GetRootNode().CreateChild(L"Processor");
+		node.CreateAttribute(L"Name", processor->GetDevice()->GetDeviceInstanceName().Get());
+		processor->GetDevice()->SaveDebuggerState(node);
+		std::list<IHierarchicalStorageNode*> children = node.GetChildList();
+		for (IHierarchicalStorageNode* child : children)
+		{
+			if (std::find(std::begin(BreakpointListNames), std::end(BreakpointListNames), child->GetName().Get()) == std::end(BreakpointListNames))
+			{
+				node.DeleteChild(*child);
+			}
+			else
+			{
+				empty &= child->GetChildList().Get().empty();
+			}
+		}
+	}
+	if (empty)
+	{
+		return (unlink(path.c_str()) == 0) || (errno == ENOENT) || Fail("Could not delete " + path);
+	}
+
+	// Replace the file in one step, so that a failure doesn't lose the previous one
+	std::wstring temporaryPath = UTF8ToUTF16(path + ".new");
+	{
+		Stream::File file(Stream::IStream::TextEncoding::UTF8);
+		if (!CreateDirectory(PathGetDirectory(temporaryPath), true) || !file.Open(temporaryPath, Stream::File::OpenMode::WriteOnly, Stream::File::CreateMode::Create))
+		{
+			return Fail("Could not create " + path);
+		}
+		file.InsertByteOrderMark();
+		if (!tree.SaveTree(file))
+		{
+			return Fail("Could not write to " + path);
+		}
+	}
+	return (rename((path + ".new").c_str(), path.c_str()) == 0) || Fail("Could not write to " + path);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool EmulatorHost::LoadBreakpoints(const std::string& path)
+{
+	HierarchicalStorageTree tree;
+	bool result = true;
+	if (access(path.c_str(), F_OK) == 0)
+	{
+		Stream::File file(Stream::IStream::TextEncoding::UTF8);
+		result = file.Open(UTF8ToUTF16(path), Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open);
+		if (result)
+		{
+			file.ProcessByteOrderMark();
+			result = tree.LoadTree(file);
+		}
+	}
+
+	// The processors use these while they're running. The current ones are for another ROM, so remove them even if this failed.
+	bool running = IsRunning();
+	Stop();
+	std::list<IHierarchicalStorageNode*> nodes;
+	if (result)
+	{
+		nodes = tree.GetRootNode().GetChildList();
+	}
+	std::vector<IProcessor*> processors = GetProcessors();
+	for (IProcessor* processor : processors)
+	{
+		std::list<IBreakpoint*> breakpoints = processor->GetBreakpointList();
+		for (IBreakpoint* breakpoint : breakpoints)
+		{
+			processor->DeleteBreakpoint(breakpoint);
+		}
+		std::list<IWatchpoint*> watchpoints = processor->GetWatchpointList();
+		for (IWatchpoint* watchpoint : watchpoints)
+		{
+			processor->DeleteWatchpoint(watchpoint);
+		}
+		for (IHierarchicalStorageNode* node : nodes)
+		{
+			std::wstring name;
+			if (node->ExtractAttribute(L"Name", name) && (name == processor->GetDevice()->GetDeviceInstanceName().Get()))
+			{
+				processor->GetDevice()->LoadDebuggerState(*node);
+			}
+		}
+	}
+	if (running)
+	{
+		Run();
+	}
+	return result || Fail("Could not read the breakpoints from " + path);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // Controller functions
 //----------------------------------------------------------------------------------------------------------------------
 bool EmulatorHost::SetControllerType(unsigned int portNo, ControllerType type)

@@ -294,7 +294,42 @@ int main()
 		CHECK((hitCount == runCount) && (emptyCount == 0) && (repeatedCount == 0));
 	}
 	m68000.SetTraceEnabled(false);
+
+	// Breakpoints can be saved by themselves, and still work after they're loaded. Other settings don't change.
+	std::string breakpointsPath = std::string(directory) + "/breakpoints/test.xml";
+	watchpoint = z80.CreateWatchpoint();
+	z80.LockWatchpoint(watchpoint);
+	watchpoint->SetName(L"Watch & wait");
+	watchpoint->SetLocationConditionData1(0x1234);
+	watchpoint->SetEnabled(false);
+	z80.UnlockWatchpoint(watchpoint);
+	CHECK(host->SaveBreakpoints(breakpointsPath));
 	m68000.DeleteBreakpoint(breakpoint);
+	z80.DeleteWatchpoint(watchpoint);
+	m68000.SetTraceLength(123);
+	CHECK(host->LoadBreakpoints(breakpointsPath));
+	CHECK((m68000.GetTraceLength() == 123) && (m68000.GetBreakpointList().Get().size() == 1) && (z80.GetWatchpointList().Get().size() == 1));
+	watchpoint = z80.GetWatchpointList().Get().front();
+	CHECK((watchpoint->GetName().Get() == L"Watch & wait") && (watchpoint->GetLocationConditionData1() == 0x1234) && !watchpoint->GetEnabled());
+	host->Run();
+	CHECK(WaitForStop(*host) && (m68000.GetCurrentPC() == address.routineCall));
+
+	// A debugger state has everything
+	std::string statePath = std::string(directory) + "/debugger.zip";
+	CHECK(host->SaveState(statePath, true));
+	CHECK(host->LoadBreakpoints(std::string(directory) + "/missing.xml") && m68000.GetBreakpointList().Get().empty() && z80.GetWatchpointList().Get().empty());
+	m68000.SetTraceLength(456);
+	CHECK(host->LoadState(statePath, true));
+	CHECK(!host->LoadBreakpoints(statePath) && m68000.GetBreakpointList().Get().empty());
+	CHECK(host->LoadState(statePath, true));
+	CHECK((m68000.GetTraceLength() == 123) && (m68000.GetBreakpointList().Get().size() == 1) && (z80.GetWatchpointList().Get().size() == 1));
+	host->Run();
+	CHECK(WaitForStop(*host) && (m68000.GetCurrentPC() == address.routineCall));
+
+	// There's no file when there aren't any
+	m68000.DeleteBreakpoint(m68000.GetBreakpointList().Get().front());
+	z80.DeleteWatchpoint(z80.GetWatchpointList().Get().front());
+	CHECK(host->SaveBreakpoints(breakpointsPath) && !std::filesystem::exists(breakpointsPath) && host->SaveBreakpoints(breakpointsPath));
 
 	CheckSteps(*host, m68000, 15000, {address.handler}, {});
 	CheckSteps(*host, z80, 2000, {}, z80NextAddresses);
