@@ -452,10 +452,15 @@ void S315_5313::UpdateDigitalRenderProcess(const AccessTarget& accessTarget, con
 		internalOperationArraySize = sizeof(InternalOperationsH32) / sizeof(InternalOperationsH32[0]);
 	}
 
-	// Perform the next internal update step for the current hcounter location
-	DebugAssert(hcounterLinear < internalOperationArraySize);
-	const InternalRenderOp& nextInternalOperation = internalOperationArray[hcounterLinear];
-	PerformInternalRenderOperation(accessTarget, hscanSettings, vscanSettings, nextInternalOperation, renderDigitalCurrentRow);
+	// Perform the next internal update step for the current hcounter location. Note that
+	// when the screen mode changes from H40 to H32, the hcounter is already past the last
+	// value which is used before blanking in H32 mode, so it goes through values which
+	// normally don't occur in that mode. There are no update steps for those.
+	if (hcounterLinear < internalOperationArraySize)
+	{
+		const InternalRenderOp& nextInternalOperation = internalOperationArray[hcounterLinear];
+		PerformInternalRenderOperation(accessTarget, hscanSettings, vscanSettings, nextInternalOperation, renderDigitalCurrentRow);
+	}
 
 	// Read the display enable register. If this register is cleared, the output for this
 	// update step is forced to the background colour, and free access to VRAM is
@@ -525,10 +530,9 @@ void S315_5313::UpdateDigitalRenderProcess(const AccessTarget& accessTarget, con
 	// the hcounter progression which changes at the time the H40 screen mode setting is
 	// toggled.
 	bool hcounterLowerBit = (_renderDigitalHCounterPos & 0x1) != 0;
-	if (_renderDigitalScreenModeRS1Active != hcounterLowerBit)
+	if ((_renderDigitalScreenModeRS1Active != hcounterLowerBit) && ((hcounterLinear >> 1) < vramOperationArraySize))
 	{
 		// Determine what VRAM operation to perform at the current scanline position
-		DebugAssert((hcounterLinear >> 1) < vramOperationArraySize);
 		const VRAMRenderOp& nextVRAMOperation = vramOperationArray[(hcounterLinear >> 1)];
 
 		// Perform the VRAM operation

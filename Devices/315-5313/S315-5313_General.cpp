@@ -2,6 +2,7 @@
 #include "Image/Image.pkg"
 #include <thread>
 #include <functional>
+#include <cstring>
 
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
@@ -94,11 +95,19 @@ _renderSpriteDisplayCellCache(maxSpriteDisplayCellCacheSize)
 	for (unsigned int bufferPlaneNo = 0; bufferPlaneNo < ImageBufferPlanes; ++bufferPlaneNo)
 	{
 		_imageBufferLineCount[bufferPlaneNo] = 0;
+		_imageBufferActiveScanPosYStart[bufferPlaneNo] = 0;
+		_imageBufferActiveScanPosYEnd[bufferPlaneNo] = 0;
 		for (unsigned int lineNo = 0; lineNo < ImageBufferHeight; ++lineNo)
 		{
 			_imageBufferLineWidth[bufferPlaneNo][lineNo] = 0;
+			_imageBufferActiveScanPosXStart[bufferPlaneNo][lineNo] = 0;
+			_imageBufferActiveScanPosXEnd[bufferPlaneNo][lineNo] = 0;
 		}
 	}
+
+	// Clear the image buffers. The first frame starts partway through the display, so some
+	// of its pixels are shown without ever being drawn.
+	memset(_imageBuffer, 0, sizeof(_imageBuffer));
 
 	// Initialize the sprite pixel buffer
 	for (unsigned int i = 0; i < renderSpritePixelBufferPlaneCount; ++i)
