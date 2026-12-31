@@ -1,7 +1,11 @@
 #ifndef __IIMAGE_H__
 #define __IIMAGE_H__
 #include "StreamInterface/StreamInterface.pkg"
+#ifndef EXODUS_NO_WIN32
 #include "WindowsSupport/WindowsSupport.pkg"
+#else
+#include "BitmapTypes.h"
+#endif
 
 //##TODO## Separate file loading routines to a separate library, so that an Image object
 // can be created and worked with in code without requiring all third party image libraries

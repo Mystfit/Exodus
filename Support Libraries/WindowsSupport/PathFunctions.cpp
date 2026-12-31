@@ -1,15 +1,26 @@
 #include "PathFunctions.h"
+#ifndef EXODUS_NO_WIN32
 #include "WindowFunctions.h"
 #include <CommCtrl.h>
 #include <ShlObj.h>
+#else
+#include "DataConversion/DataConversion.pkg"
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <algorithm>
+#include <iostream>
+#endif
 #include <sstream>
 #include <locale>
 
 //----------------------------------------------------------------------------------------------------------------------
 // Forward declarations
 //----------------------------------------------------------------------------------------------------------------------
+#ifndef EXODUS_NO_WIN32
 static std::wstring BuildCommonFileDialogTypeFilterString(const std::list<FileSelectionType>& typeFilters);
 static int CALLBACK SetSHBrowseForFolderInitialDir(HWND hwnd, UINT umsg, LPARAM lparam, LPARAM lpData);
+#endif
 static bool CreateDirectoryInternal(const std::wstring& path);
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -272,6 +283,7 @@ bool PathBuildRelativePathToTarget(const std::wstring& sourcePath, const std::ws
 	return true;
 }
 
+#ifndef EXODUS_NO_WIN32
 //----------------------------------------------------------------------------------------------------------------------
 std::wstring PathGetCurrentWorkingDirectory()
 {
@@ -345,6 +357,41 @@ void PathSetCurrentWorkingDirectory(const std::wstring& path)
 	}
 }
 
+#else
+//----------------------------------------------------------------------------------------------------------------------
+std::string PathGetNativePath(const std::wstring& path)
+{
+	std::wstring nativePath = path;
+	std::replace(nativePath.begin(), nativePath.end(), L'\\', L'/');
+	return UTF16ToUTF8(nativePath);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+std::wstring PathGetCurrentWorkingDirectory()
+{
+	std::vector<char> pathBuffer(256);
+	while (getcwd(&pathBuffer[0], pathBuffer.size()) == nullptr)
+	{
+		if (errno != ERANGE)
+		{
+			return L"";
+		}
+		pathBuffer.resize(pathBuffer.size() * 2);
+	}
+	return UTF8ToUTF16(&pathBuffer[0]);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void PathSetCurrentWorkingDirectory(const std::wstring& path)
+{
+	if (chdir(PathGetNativePath(path).c_str()) != 0)
+	{
+		std::wcout << L"Failed to set the current directory to " << path << L'\n';
+	}
+}
+
+#endif
+
 //----------------------------------------------------------------------------------------------------------------------
 // File and directory handling functions
 //----------------------------------------------------------------------------------------------------------------------
@@ -410,6 +457,7 @@ std::list<FileSelectionType> ParseSelectionTypeString(const std::wstring& select
 	return selectionTypes;
 }
 
+#ifndef EXODUS_NO_WIN32
 //----------------------------------------------------------------------------------------------------------------------
 std::wstring BuildCommonFileDialogTypeFilterString(const std::list<FileSelectionType>& typeFilters)
 {
@@ -761,9 +809,12 @@ bool SelectExistingDirectory(HWND parentWindow, const std::wstring& initialDirec
 	return true;
 }
 
+#endif
+
 //----------------------------------------------------------------------------------------------------------------------
 bool CreateDirectoryInternal(const std::wstring& path)
 {
+#ifndef EXODUS_NO_WIN32
 	// Obtain file attributes for the element referenced by the target path
 	DWORD fileAttributes = GetFileAttributes(path.c_str());
 
@@ -788,6 +839,15 @@ bool CreateDirectoryInternal(const std::wstring& path)
 	}
 
 	return true;
+#else
+	std::string nativePath = PathGetNativePath(path);
+	if (mkdir(nativePath.c_str(), 0777) == 0)
+	{
+		return true;
+	}
+	struct stat pathInfo;
+	return (stat(nativePath.c_str(), &pathInfo) == 0) && S_ISDIR(pathInfo.st_mode);
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------

@@ -57,8 +57,10 @@
 #include "IViewPresenter.h"
 #include "IViewManager.h"
 #include "IViewStateChangeNotifier.h"
+#ifndef EXODUS_NO_WIN32
 #include "ViewBase.h"
 #include "ViewPresenterBase.h"
+#endif
 #endif
 
 // Automatically link static library dependencies

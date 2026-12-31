@@ -8952,6 +8952,7 @@ Marshal::Ret<std::wstring> System::GetKeyCodeName(KeyCode keyCode) const
 //----------------------------------------------------------------------------------------------------------------------
 bool System::TranslateKeyCode(unsigned int platformKeyCode, KeyCode& inputKeyCode) const
 {
+#ifndef EXODUS_NO_WIN32
 	switch (platformKeyCode)
 	{
 		// Control keys
@@ -9278,6 +9279,12 @@ bool System::TranslateKeyCode(unsigned int platformKeyCode, KeyCode& inputKeyCod
 		return true;
 	}
 	return false;
+#else
+	// This only converts Windows virtual key codes. In all other cases, the caller needs to provide our own key codes.
+	(void)platformKeyCode;
+	(void)inputKeyCode;
+	return false;
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------

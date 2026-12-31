@@ -35,8 +35,13 @@
 
 // Include any header files which are part of the public interface for this library here
 #ifndef PACKAGE_LINK_LIBS_ONLY
+// When EXODUS_NO_WIN32 is defined, this package only provides functions which don't need the Win32 API. This is used to build
+// the emulation core without a user interface.
+#ifndef EXODUS_NO_WIN32
 #include "WindowFunctions.h"
+#endif
 #include "PathFunctions.h"
+#include "PluginVersionInfo.h"
 #endif
 
 // Automatically link static library dependencies

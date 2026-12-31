@@ -22,14 +22,7 @@ extern "C" __declspec(dllexport) bool GetSystemEntry(unsigned int entryNo, ISyst
 	// Retrieve any required information from the version info table for our assembly
 	std::wstring copyrightText;
 	std::wstring commentsText;
-	HMODULE moduleHandle = NULL;
-	BOOL getModuleHandleExReturn = GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)GetSystemEntry, &moduleHandle);
-	if (getModuleHandleExReturn != 0)
-	{
-		std::wstring modulePath = GetModuleFilePath(moduleHandle);
-		GetModuleVersionInfoString(modulePath, VERSIONINFOPROPERTY_LEGALCOPYRIGHT, copyrightText);
-		GetModuleVersionInfoString(modulePath, VERSIONINFOPROPERTY_COMMENTS, commentsText);
-	}
+	GetPluginVersionInfo((const void*)GetSystemEntry, copyrightText, commentsText);
 
 	switch (entryNo)
 	{

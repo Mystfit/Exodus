@@ -18,6 +18,10 @@ the choice to "Terminate", "Ignore", or "Debug".
 inline void Assert(bool expression, unsigned int line, const wchar_t* file, const wchar_t* message);
 
 // Assert macros
+#ifndef _CRT_WIDE
+#define _CRT_WIDE_INTERNAL(string) L ## string
+#define _CRT_WIDE(string) _CRT_WIDE_INTERNAL(string)
+#endif
 #define ASSERTFAILUREEXCEPTIONCODE 0xDEADC0DE
 #define MAKESTRINGWIDE(string) L ## string
 #ifdef  NDEBUG

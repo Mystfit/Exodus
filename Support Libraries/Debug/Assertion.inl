@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <cstdlib>
 #include <iostream>
 #include "WindowsSupport/WindowsSupport.pkg"
 
@@ -16,6 +17,10 @@ void Assert(bool expression, unsigned int line, const wchar_t* file, const wchar
 		//##TODO## Implement our own message box, and eliminate use of the CRT assert
 		// function.
 		assert(expression);
+#ifndef EXODUS_NO_WIN32
 		RaiseException(ASSERTFAILUREEXCEPTIONCODE, 0, 0, NULL);
+#else
+		std::abort();
+#endif
 	}
 }

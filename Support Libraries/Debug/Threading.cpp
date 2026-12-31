@@ -1,7 +1,8 @@
 #include "Threading.h"
 #include "DataConversion/DataConversion.pkg"
+#ifdef _WIN32
 #include "WindowsSupport/WindowsSupport.pkg"
-#ifndef _WIN32
+#else
 #include <pthread.h>
 #endif
 
