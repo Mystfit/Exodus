@@ -110,19 +110,7 @@ bool HierarchicalStorageTree::SaveNode(IHierarchicalStorageNode& node, Stream::I
 	for (std::list<IHierarchicalStorageAttribute*>::const_iterator i = attributeList.begin(); i != attributeList.end(); ++i)
 	{
 		std::wstring name = (*i)->GetName();
-		std::wstring value = (*i)->GetValue();
-		std::wstring finalValue;
-		for (unsigned int valuePos = 0; valuePos < value.length(); ++valuePos)
-		{
-			if (IsCharacterReserved(value[valuePos]))
-			{
-				finalValue += GetNumericCharacterReference(value[valuePos]);
-			}
-			else
-			{
-				finalValue.push_back(value[valuePos]);
-			}
-		}
+		std::wstring finalValue = EscapeReservedCharacters((*i)->GetValue());
 		streamView << L' ' << name << L"=\"" << finalValue << L"\"";
 	}
 	if (node.GetBinaryDataPresent())
@@ -150,20 +138,7 @@ bool HierarchicalStorageTree::SaveNode(IHierarchicalStorageNode& node, Stream::I
 		// Write data
 		if (!node.GetBinaryDataPresent())
 		{
-			std::wstring data = node.GetData();
-			std::wstring finalData;
-			for (unsigned int i = 0; i < data.length(); ++i)
-			{
-				if (IsCharacterReserved(data[i]))
-				{
-					finalData += GetNumericCharacterReference(data[i]);
-				}
-				else
-				{
-					finalData.push_back(data[i]);
-				}
-			}
-			streamView << finalData;
+			streamView << EscapeReservedCharacters(node.GetData());
 		}
 		else
 		{
@@ -172,7 +147,7 @@ bool HierarchicalStorageTree::SaveNode(IHierarchicalStorageNode& node, Stream::I
 			if (GetSeparateBinaryDataEnabled() && !node.GetInlineBinaryDataEnabled())
 			{
 				// Output the name of the separate binary storage buffer
-				streamView << node.GetBinaryDataBufferName();
+				streamView << EscapeReservedCharacters(node.GetBinaryDataBufferName());
 			}
 			else
 			{
@@ -388,4 +363,22 @@ std::wstring HierarchicalStorageTree::GetNumericCharacterReference(wchar_t chara
 	std::wstringstream substitution;
 	substitution << L"&#" << (unsigned int)character << L';';
 	return substitution.str();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+std::wstring HierarchicalStorageTree::EscapeReservedCharacters(const std::wstring& text) const
+{
+	std::wstring result;
+	for (size_t i = 0; i < text.length(); ++i)
+	{
+		if (IsCharacterReserved(text[i]))
+		{
+			result += GetNumericCharacterReference(text[i]);
+		}
+		else
+		{
+			result.push_back(text[i]);
+		}
+	}
+	return result;
 }

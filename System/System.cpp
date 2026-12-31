@@ -77,6 +77,14 @@ bool System::LoadState(const Marshal::In<std::wstring>& filePath, FileType fileT
 	bool running = SystemRunning();
 	StopSystem();
 
+	// If the system is waiting to be initialized when it next runs, do it now. Otherwise, the
+	// state we're about to load would be lost.
+	if (_initialize)
+	{
+		InitializeInternal();
+		_initialize = false;
+	}
+
 	// Open the target file
 	FileStreamReference sourceStreamReference(_guiExtensionInterface);
 	if (!sourceStreamReference.OpenExistingFileForRead(filePath))
