@@ -46,6 +46,10 @@ unsigned int SN76489::GetISN76489Version() const
 //----------------------------------------------------------------------------------------------------------------------
 bool SN76489::BuildDevice()
 {
+	// If the host wants to receive the audio from this device, send it there instead of to
+	// the default audio device.
+	_outputStream.SetOutput(GetSystemInterface().CreateAudioOutput(1, _outputSampleRate));
+
 	// Initialize the wave logging state
 	std::wstring captureFolder = GetSystemInterface().GetCapturePath();
 	_wavLoggingEnabled = false;

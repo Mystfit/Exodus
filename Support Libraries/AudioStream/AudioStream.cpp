@@ -1,7 +1,9 @@
 #include "AudioStream.h"
+#ifndef EXODUS_NO_WIN32
 #include <mmreg.h>
 #include <ks.h>
 #include <ksmedia.h>
+#endif
 //##DEBUG##
 #include <iostream>
 
@@ -9,8 +11,11 @@
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
 AudioStream::AudioStream()
+#ifndef EXODUS_NO_WIN32
 :_workerThreadRunning(false), _completedBufferSlots(0)
+#endif
 {
+#ifndef EXODUS_NO_WIN32
 	// Create our critical section object
 	InitializeCriticalSection(&_waveMutex);
 
@@ -20,6 +25,7 @@ AudioStream::AudioStream()
 	_eventHandles[2] = CreateEvent(NULL, TRUE, FALSE, NULL);
 	_startupCompleteEventHandle = CreateEvent(NULL, TRUE, FALSE, NULL);
 	_shutdownCompleteEventHandle = CreateEvent(NULL, TRUE, FALSE, NULL);
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -27,7 +33,8 @@ AudioStream::~AudioStream()
 {
 	// Terminate the audio output stream, and free all resources
 	Close();
-	
+
+#ifndef EXODUS_NO_WIN32
 	// Delete our event handles
 	CloseHandle(_eventHandles[0]);
 	CloseHandle(_eventHandles[1]);
@@ -37,6 +44,7 @@ AudioStream::~AudioStream()
 
 	// Release our critical section object
 	DeleteCriticalSection(&_waveMutex);
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -49,6 +57,13 @@ bool AudioStream::Open(unsigned int channelCount, unsigned int bitsPerSample, un
 
 	// Set the properties of the audio output stream
 	_channelCount = channelCount;
+#ifdef EXODUS_NO_WIN32
+	(void)bitsPerSample;
+	(void)samplesPerSec;
+	(void)maxPendingSamples;
+	(void)minPlayingSamples;
+	return false;
+#else
 	_bitsPerSample = bitsPerSample;
 	_samplesPerSec = samplesPerSec;
 	_maxPendingSamples = maxPendingSamples;
@@ -92,11 +107,25 @@ bool AudioStream::Open(unsigned int channelCount, unsigned int bitsPerSample, un
 	}
 
 	return true;
+#endif
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void AudioStream::SetOutput(IAudioOutput* output)
+{
+	if (output != nullptr)
+	{
+		Close();
+		_output.reset(output);
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 void AudioStream::Close()
 {
+	_output.reset();
+
+#ifndef EXODUS_NO_WIN32
 	// If the worker thread is currently marked as running, send a shutdown event
 	// notification, and wait for the worker thread to terminate.
 	if (_workerThreadRunning)
@@ -125,6 +154,7 @@ void AudioStream::Close()
 		delete *i;
 	}
 	_pendingBuffers.clear();
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -132,6 +162,13 @@ void AudioStream::Close()
 //----------------------------------------------------------------------------------------------------------------------
 AudioStream::AudioBuffer* AudioStream::CreateAudioBuffer(unsigned int sampleCount, unsigned int channelCount)
 {
+	// If an output has been provided by the host, it handles the playback of each buffer.
+	if (_output != nullptr)
+	{
+		return ((sampleCount > 0) && (channelCount > 0))? new AudioBuffer(sampleCount * channelCount): 0;
+	}
+
+#ifndef EXODUS_NO_WIN32
 	// Ensure that the audio output stream has been opened, and that valid number of
 	// samples and channels have been specified for this buffer.
 	if (!_workerThreadRunning || (sampleCount <= 0) || (channelCount <= 0))
@@ -183,11 +220,21 @@ AudioStream::AudioBuffer* AudioStream::CreateAudioBuffer(unsigned int sampleCoun
 
 	// Return the new buffer object to the caller
 	return entry;
+#else
+	return 0;
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 void AudioStream::DeleteAudioBuffer(AudioBuffer* buffer)
 {
+	if (_output != nullptr)
+	{
+		delete buffer;
+		return;
+	}
+
+#ifndef EXODUS_NO_WIN32
 	// Find and delete this buffer from the list of pending buffers
 	EnterCriticalSection(&_waveMutex);
 	std::list<AudioBuffer*>::iterator pendingBufferIterator = _pendingBuffers.begin();
@@ -202,17 +249,28 @@ void AudioStream::DeleteAudioBuffer(AudioBuffer* buffer)
 		}
 	}
 	LeaveCriticalSection(&_waveMutex);
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 void AudioStream::PlayBuffer(AudioBuffer* buffer)
 {
+	if (_output != nullptr)
+	{
+		_output->PlaySamples(buffer->buffer.data(), (unsigned int)buffer->buffer.size() / _channelCount);
+		delete buffer;
+		return;
+	}
+
+#ifndef EXODUS_NO_WIN32
 	EnterCriticalSection(&_waveMutex);
 	buffer->playBuffer = true;
 	LeaveCriticalSection(&_waveMutex);
 	SetEvent(_eventHandles[EventIndexPlayBuffer]);
+#endif
 }
 
+#ifndef EXODUS_NO_WIN32
 //----------------------------------------------------------------------------------------------------------------------
 void AudioStream::AddPendingBuffers(HWAVEOUT deviceHandle)
 {
@@ -563,6 +621,7 @@ void CALLBACK AudioStream::WaveOutCallback(HWAVEOUT hwo, UINT uMsg, DWORD_PTR dw
 		LeaveCriticalSection(&stream->_waveMutex);
 	}
 }
+#endif
 
 //----------------------------------------------------------------------------------------------------------------------
 // Sample rate conversion

@@ -1,6 +1,7 @@
 #ifndef __ISYSTEMDEVICEINTERFACE_H__
 #define __ISYSTEMDEVICEINTERFACE_H__
 #include "MarshalSupport/MarshalSupport.pkg"
+#include "AudioStream/IAudioOutput.h"
 #include <string>
 using namespace MarshalSupport::Operators;
 
@@ -43,6 +44,10 @@ public:
 	virtual void HandleInputKeyUp(KeyCode keyCode) = 0;
 	virtual void HandleInputAxisUpdate(AxisCode axisCode, float newValue) = 0;
 	virtual void HandleInputScrollUpdate(ScrollCode scrollCode, int scrollTicks) = 0;
+
+	// Audio functions. This creates an output for the audio from a device, which the caller needs to delete. If the host
+	// doesn't provide one, this returns a null pointer, and the default audio device should be used.
+	virtual IAudioOutput* CreateAudioOutput(unsigned int channelCount, unsigned int samplesPerSec) = 0;
 };
 ISystemDeviceInterface::~ISystemDeviceInterface() { }
 

@@ -196,6 +196,9 @@ public:
 	virtual void HandleInputKeyUp(KeyCode keyCode);
 	virtual void HandleInputAxisUpdate(AxisCode axisCode, float newValue);
 	virtual void HandleInputScrollUpdate(ScrollCode scrollCode, int scrollTicks);
+
+	// Audio functions
+	virtual IAudioOutput* CreateAudioOutput(unsigned int channelCount, unsigned int samplesPerSec);
 	virtual unsigned int GetInputDeviceListLastModifiedToken() const;
 	virtual Marshal::Ret<std::list<IDevice*>> GetInputDeviceList() const;
 	virtual Marshal::Ret<std::list<unsigned int>> GetDeviceKeyCodeList(IDevice* targetDevice) const;

@@ -8,7 +8,9 @@ struct AudioStream::AudioBuffer
 	{ }
 
 	std::vector<short> buffer;
+#ifndef EXODUS_NO_WIN32
 	WAVEHDR header;
+#endif
 	bool playBuffer;
 	bool bufferSentToAudioDevice;
 };

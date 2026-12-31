@@ -189,6 +189,10 @@ unsigned int YM2612::GetIYM2612Version() const
 //----------------------------------------------------------------------------------------------------------------------
 bool YM2612::BuildDevice()
 {
+	// If the host wants to receive the audio from this device, send it there instead of to
+	// the default audio device.
+	_outputStream.SetOutput(GetSystemInterface().CreateAudioOutput(2, _outputSampleRate));
+
 	// Build the sin table. This table has been tested and confirmed to be 100% identical
 	// to the one in the real chip, by reading the internal operator output using the test
 	// register.

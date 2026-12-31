@@ -9386,6 +9386,14 @@ void System::HandleInputScrollUpdate(ScrollCode scrollCode, int scrollTicks)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+// Audio functions
+//----------------------------------------------------------------------------------------------------------------------
+IAudioOutput* System::CreateAudioOutput(unsigned int channelCount, unsigned int samplesPerSec)
+{
+	return _guiExtensionInterface.CreateAudioOutput(channelCount, samplesPerSec);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 unsigned int System::GetInputDeviceListLastModifiedToken() const
 {
 	std::unique_lock<std::mutex> lock(_inputMutex);

@@ -3,6 +3,7 @@
 #include "StreamInterface/StreamInterface.pkg"
 #include "MarshalSupport/MarshalSupport.pkg"
 #include "HierarchicalStorage/HierarchicalStorage.pkg"
+#include "AudioStream/IAudioOutput.h"
 #include "IViewManager.h"
 #include <string>
 #include <vector>
@@ -59,6 +60,9 @@ public:
 	virtual Marshal::Ret<std::vector<std::wstring>> PathSplitElements(const Marshal::In<std::wstring>& path) const = 0;
 	virtual Stream::IStream* OpenExistingFileForRead(const Marshal::In<std::wstring>& path) const = 0;
 	virtual void DeleteFileStream(Stream::IStream* stream) const = 0;
+
+	// Audio functions. A host only needs to implement this if it wants to receive the audio from each device.
+	virtual IAudioOutput* CreateAudioOutput(unsigned int, unsigned int) { return nullptr; }
 };
 IGUIExtensionInterface::~IGUIExtensionInterface() { }
 
