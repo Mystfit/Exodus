@@ -465,6 +465,9 @@ void Watchpoint::LoadState(IHierarchicalStorageNode& node)
 	node.ExtractAttribute(L"BreakOnCounter", _breakOnCounter);
 	node.ExtractAttribute(L"BreakCounter", _breakCounter);
 
+	// Older versions could save a break counter of zero
+	SetBreakCounter(_breakCounter);
+
 	node.ExtractAttribute(L"Read", _read);
 	node.ExtractAttribute(L"Write", _write);
 	node.ExtractAttribute(L"ReadConditionEnabled", _readConditionEnabled);

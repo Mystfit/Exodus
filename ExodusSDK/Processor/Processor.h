@@ -351,6 +351,8 @@ private:
 	bool OpenTraceFile(const std::wstring& filePath);
 	void CloseTraceFile();
 	void RecordTraceInternal(unsigned int pc, uint64_t currentCycle, double currentTime);
+	void ResizeTraceLog(unsigned int length);
+	void CommitTraceLog();
 
 	// Active disassembly operation functions
 	void EnableActiveDisassembly(unsigned int startLocation, unsigned int endLocation);
@@ -424,6 +426,9 @@ private:
 	unsigned int _traceLogNextWritePos = 0;
 	unsigned int _traceLogStartPos = 0;
 	unsigned int _traceLogLastModifiedToken;
+	unsigned int _btraceLogNextWritePos = 0;
+	unsigned int _btraceLogStartPos = 0;
+	unsigned int _btraceLogLastModifiedToken = 0;
 
 	// Active disassembly
 	bool _activeDisassemblyEnabled;

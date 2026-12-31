@@ -46,6 +46,7 @@ _breakOnNextOpcode(false), _breakpointExists(false), _watchpointExists(false)
 	_activeDisassemblyOffsetArrayDistanceTolerance = 0x40;
 	_activeDisassemblyJumpTableDistanceTolerance = 0x100;
 	_traceLog.resize(_traceLogLength);
+	CommitTraceLog();
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -173,7 +174,13 @@ void Processor::ExecuteRollback()
 
 	// Call stack and trace log
 	_callStack = _bcallStack;
-	_traceLog = _btraceLog;
+	if (_btraceLogLastModifiedToken != _traceLogLastModifiedToken)
+	{
+		_traceLog = _btraceLog;
+		_traceLogNextWritePos = _btraceLogNextWritePos;
+		_traceLogStartPos = _btraceLogStartPos;
+		_btraceLogLastModifiedToken = ++_traceLogLastModifiedToken;
+	}
 
 	// Breakpoint and Watchpoint hit counters
 	if (_breakpointExists)
@@ -214,7 +221,10 @@ void Processor::ExecuteCommit()
 
 	// Call stack and trace log
 	_bcallStack = _callStack;
-	_btraceLog = _traceLog;
+	if (_btraceLogLastModifiedToken != _traceLogLastModifiedToken)
+	{
+		CommitTraceLog();
+	}
 
 	// Breakpoint and Watchpoint hit counters
 	if (_breakpointExists)
@@ -941,6 +951,12 @@ unsigned int Processor::GetTraceLength() const
 void Processor::SetTraceLength(unsigned int length)
 {
 	std::unique_lock<std::mutex> lock(_debugMutex);
+	ResizeTraceLog(length);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Processor::ResizeTraceLog(unsigned int length)
+{
 	std::vector<TraceLogEntry> newTraceLog;
 	newTraceLog.resize(length);
 	unsigned int newTraceLogWritePos = 0;
@@ -963,6 +979,19 @@ void Processor::SetTraceLength(unsigned int length)
 	_traceLogStartPos = newTraceLogStartPos;
 	_traceLogNextWritePos = newTraceLogWritePos;
 	_traceLog = std::move(newTraceLog);
+	++_traceLogLastModifiedToken;
+
+	// A rollback has to restore a log with the same length, so replace the committed one too
+	CommitTraceLog();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Processor::CommitTraceLog()
+{
+	_btraceLog = _traceLog;
+	_btraceLogNextWritePos = _traceLogNextWritePos;
+	_btraceLogStartPos = _traceLogStartPos;
+	_btraceLogLastModifiedToken = _traceLogLastModifiedToken;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -1058,6 +1087,7 @@ void Processor::ClearTraceLog()
 	_traceLogStartPos = 0;
 	_traceLogNextWritePos = 0;
 	++_traceLogLastModifiedToken;
+	CommitTraceLog();
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -4392,7 +4422,7 @@ void Processor::LoadDebuggerState(IHierarchicalStorageNode& node)
 				// Trace
 				else if (registerName == L"TraceEnabled")			_traceLogEnabled = i->ExtractData<bool>();
 				else if (registerName == L"TraceDisassemble")		_traceLogDisassemble = i->ExtractData<bool>();
-				else if (registerName == L"TraceLength")			_traceLogLength = i->ExtractData<unsigned int>();
+				else if (registerName == L"TraceLength")			ResizeTraceLog(i->ExtractData<unsigned int>());
 				else if (registerName == L"TraceLogToFile")			_traceLogToFile = i->ExtractData<bool>();
 				else if (registerName == L"TraceFilePath")			_traceFilePath = i->GetData();
 				// Active Disassembly
