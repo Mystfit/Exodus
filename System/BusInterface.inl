@@ -36,7 +36,7 @@ struct BusInterface::DeviceMappingParams
 	 interfaceOffsetDefined(false),
 	 interfaceNumberDefined(false),
 	 addressMaskDefined(false),
-	 addressDiscardLowerBitCount(false),
+	 addressDiscardLowerBitCountDefined(false),
 	 addressLineFilterDefined(false),
 	 ceLineConditionsDefined(false),
 	 addressLineMappingDefined(false),
