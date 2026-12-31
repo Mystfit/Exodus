@@ -25,7 +25,10 @@ void Data::Resize(unsigned int bitCount)
 	// subtracting 1 would fail in this case, since on x86 the shift count is modulus 32,
 	// or in other words 1 << 32 = 1. The result of this operation, as well as the result
 	// of a right shift on a signed type, is undefined according to the C++ standard.
-	_bitMask = (((1 << (_bitCount - 1)) - 1) << 1) | 0x01;
+	// Note that a bit count of 0 is used by default constructed objects, and gives a full
+	// 32-bit mask. We limit the shift count here, since a negative one is also undefined,
+	// and compilers are known to discard the code which follows it.
+	_bitMask = (((1u << ((_bitCount - 1) & 0x1F)) - 1u) << 1) | 0x01u;
 	MaskData();
 }
 
