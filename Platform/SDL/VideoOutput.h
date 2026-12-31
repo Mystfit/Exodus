@@ -13,7 +13,7 @@ public:
 	~VideoOutput();
 
 	// Copies the last complete picture, if it's new. Returns the number of pictures completed since the last call.
-	unsigned int Update(SDL_Renderer* renderer, IS315_5313& vdp, bool showBorders, bool pal);
+	unsigned int Update(SDL_Renderer* renderer, IS315_5313& vdp, bool running, bool showBorders, bool pal);
 	void Draw(SDL_Renderer* renderer, const SDL_FRect& area, bool wholeMultiples, bool smooth, const ImVec2& uiScale);
 	void Clear();
 	bool SaveImage(const std::string& path) const;
@@ -38,6 +38,7 @@ private:
 	double _aspectRatio = 1.0;
 	unsigned int _lastFrameToken = 0;
 	bool _lastShowBorders = false;
+	bool _lastShowFinished = false;
 	unsigned int _plane = 0;
 	unsigned int _firstLine = 0;
 	std::vector<Line> _lines;

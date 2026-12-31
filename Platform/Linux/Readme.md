@@ -30,7 +30,7 @@ the `plugins` and `Modules` folders which the build puts next to it.
 | Key | Purpose |
 | --- | --- |
 | Ctrl+O, Ctrl+Q | Open a ROM, quit |
-| F2, F3 | Pause, run |
+| F2, F3, Shift+F3 | Pause, run, run one frame |
 | F4 | Turn the console off and on |
 | F5, F8 | Save a state, load a state |
 | F6, F7 | Change the state slot |
@@ -70,12 +70,11 @@ While the disassembly has the focus, these keys work, and the game doesn't recei
 | F10, Ctrl+F10 | Step over, run to the selected line |
 | F11, Shift+F11 | Step into, step out |
 
-F2 and F3 pause and run from any window. F5 saves a state, so it doesn't continue as it does in some debuggers.
+F2 and F3 pause and run from any window, and Shift+F3 runs one frame. F5 saves a state, so it doesn't continue as it does in some debuggers.
 
 - Values can be changed while a game is running, but it may write over them straight away.
 - Breakpoints and watchpoints aren't kept after the program closes.
 - A watchpoint only checks the address where an access starts. A long write to FF0064 doesn't count as an access to FF0066.
-- When a game stops during a frame, sprites can be missing from the rest of that frame. See stage 4 of the plan.
 
 ## Running without a window
 
@@ -88,12 +87,13 @@ This runs as fast as it can, saves the last picture, and reports the speed.
 | Option | Purpose |
 | --- | --- |
 | `--frames count` | The number of frames to run. The default is 120. |
-| `--step milliseconds` | Advance with `ExecuteSystemStep` instead of running freely. **This currently gives wrong pictures.** See the plan. |
+| `--by-frame` | Run one frame at a time instead of running freely. This stops after exactly the right number of frames, so use it to compare pictures. |
+| `--step milliseconds` | Advance with `ExecuteSystemStep` instead of running freely |
 | `--audio path` | Save the sound from each device, as `path.1.wav`, `path.2.wav` and so on |
-| `--state` | Also save a state, carry on for 30 frames, load the state, and run the same 30 frames again. The two pictures are saved as `.continued.ppm` and `.restored.ppm`. This always steps, so it's affected by the same problem. |
+| `--state` | Also save a state, carry on for 30 frames, load the state, and run the same 30 frames again. The two pictures are saved as `.continued.ppm` and `.restored.ppm`. Use this with `--by-frame`. Otherwise, it advances 5ms at a time for this part. |
 | `--verbose` | Show the system log |
 
-When running freely it usually stops a few frames late, so don't use it to compare exact frames. It doesn't save backup RAM.
+When running freely it usually stops a few frames late. It doesn't save backup RAM.
 
 ## How it works
 
@@ -105,6 +105,7 @@ When running freely it usually stops a few frames late, so don't use it to compa
 | `Headless/Main.cpp` | The program without a window |
 | `Tests/HostTest.cpp` | Checks controllers, regions, resets, states and backup RAM, using a ROM which it generates |
 | `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints and the trace |
+| `Tests/FrameTest.cpp` | Checks running one frame at a time. `exodus-frame-test Tests/FrameChecksums.txt rom.bin...` compares 100 frames of the test ROMs, and checks that running freely gives the same pictures. |
 
 The build defines `EXODUS_NO_WIN32`. Shared code then uses standard C++ and POSIX instead of the Win32 API, and leaves out the
 existing user interface. Nothing comes from the macOS port. The linker rejects unresolved symbols, so a new use of a Win32 function

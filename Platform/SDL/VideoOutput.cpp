@@ -11,20 +11,24 @@ VideoOutput::~VideoOutput()
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-unsigned int VideoOutput::Update(SDL_Renderer* renderer, IS315_5313& vdp, bool showBorders, bool pal)
+unsigned int VideoOutput::Update(SDL_Renderer* renderer, IS315_5313& vdp, bool running, bool showBorders, bool pal)
 {
 	unsigned int frameToken = vdp.GetImageLastRenderedFrameToken();
 	unsigned int newFrames = frameToken - _lastFrameToken;
 	bool showDrawing = vdp.GetVideoSingleBuffering();
-	if ((newFrames == 0) && (showBorders == _lastShowBorders) && !showDrawing)
+
+	// If the system stopped at the end of a picture, the VDP hasn't moved on to the next one yet
+	bool showFinished = !running && vdp.GetImageDrawingBufferAtVSync();
+	if ((newFrames == 0) && (showBorders == _lastShowBorders) && (showFinished == _lastShowFinished) && !showDrawing)
 	{
 		return 0;
 	}
 	_lastFrameToken = frameToken;
 	_lastShowBorders = showBorders;
+	_lastShowFinished = showFinished;
 
 	// Find the part of each line to show. The width can be changed between lines.
-	unsigned int plane = showDrawing? vdp.GetImageDrawingBufferPlaneNo(): vdp.GetImageCompletedBufferPlaneNo();
+	unsigned int plane = (showDrawing || showFinished)? vdp.GetImageDrawingBufferPlaneNo(): vdp.GetImageCompletedBufferPlaneNo();
 	vdp.LockImageBufferData(plane);
 	unsigned int startY = 0;
 	unsigned int endY = vdp.GetImageBufferLineCount(plane);

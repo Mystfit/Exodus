@@ -3,7 +3,7 @@ title: Linux gets a new front end on SDL3 and Dear ImGui instead of another set 
 author: Byron
 date: 2026-12-31
 branch: linux-support
-cost: { minutes: 32, tokens: 551120 }
+cost: { minutes: 47, tokens: 638718 }
 id: l-fbb20427
 scope: repo
 status: active
@@ -16,6 +16,7 @@ touches:
   - ExodusSDK/Processor/Processor.cpp
   - ExodusSDK/DeviceInterface/Data.inl
   - Platform/Common/EmulatorHost.cpp
+  - Platform/Linux/Tests/FrameTest.cpp
 ---
 
 ## Decided
@@ -32,6 +33,9 @@ touches:
 - Keep the thread counters in the execution manager, not on the stack of the function which starts a timeslice, because workers read them after saying they've finished.
 - The host remembers which processor stopped the system when it first notices, because the breakpoint may be deleted before the next step, and then the step ran several instructions.
 - In the code: `DeviceContext::ExecuteWorkerThread...`, `ExecutionManager::ExecuteTimeslice`, `EmulatorHost::IsRunning` and `EmulatorHost::LeaveBreakpoints`.
+- A frame ends at vsync, because the VDP already ends a timeslice there. The core only knows about timeslices, and the host knows what a frame is, so the core stays generic, as the project's design philosophy asks.
+- Running by frame uses the same timeslice limit as running freely, because where a timeslice ends can change what the devices do. A longer limit, to fit a PAL frame into one timeslice, changed one to three pictures of each test ROM.
+- In the code: `EmulatorHost::RunFrame` in `Platform/Common/EmulatorHost.cpp`, `System::ExecuteSystemTimeslice` and `MaximumTimeslice` in `System/System.cpp`, and `Platform/Linux/Tests/FrameTest.cpp`.
 
 ## Tried and ruled out
 - Libretro as the only front end: it has no way to show the debugger.
@@ -40,6 +44,8 @@ touches:
 - Measuring gaps with `SDL_AUDIO_DRIVER=disk`: it gave odd wave periods and a pitch of about 438 Hz for a 440 Hz tone, even for a plain program without the emulator. The core's own output was exact. Replacing the device with a thread that reads 1024 frames on an exact schedule showed the real problems, and let the card run fast or slow on purpose.
 - Trusting a sanitizer report about a wild pointer in `Z80::LoadState` and `M68000::LoadState`: the address was meaningless. `Data::Resize` shifted by -1 for the 0 bit objects made by default constructors, so clang treated everything after it as unreachable and ran on into another check. Look for an earlier "shift exponent" message before believing the crash.
 - Building with only the undefined behaviour sanitizer: `-Wl,-z,defs` rejects it in the plugins. Use it together with `-fsanitize=address -shared-libsan`.
+- Leaving the device threads waiting between frames. It looked twice as fast before stopping was fixed, but only 9 to 22% faster afterwards, and it needed another state in the system and a new function in every device.
+- Blaming thread restarts in general for sprites which went missing after stopping. A restarted DMA thread ran at once with the length of the previous timeslice, and render threads threw away queued timeslices when told to stop.
 
 ## Watch out
 - `YM2612` and `SN76489` open their audio stream in the constructor, before the system interface is set. The host's output has to be connected in `BuildDevice`.
@@ -49,3 +55,4 @@ touches:
 - Rolling back must restore the position in the trace along with its entries. Restoring only `_traceLog` in `Processor.cpp` left empty and repeated rows after each stop.
 - The VDP's registers have values but no `GenericAccessDataInfo`, so windows made from descriptions show nothing for them.
 - For column scrolling, the partial column on the left uses its own scroll value from VSRAM 0x4C and 0x4E. Checking the planes window against the VDP's own record for each pixel showed that; screenshots looked right without it.
+- At vsync, the last pixels of the bottom border aren't drawn yet, because the line counter increases before the end of a line. Pictures of a single color hid this in the tests.

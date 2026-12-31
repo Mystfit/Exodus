@@ -46,6 +46,7 @@ private:
 	void OpenROM(const std::string& path);
 	void CloseROM();
 	void SetPaused(bool state);
+	void RunFrame();
 	void SaveState();
 	void LoadState();
 	void SelectStateSlot(int slot);
@@ -360,7 +361,14 @@ void Application::HandleKeyDown(const SDL_KeyboardEvent& key)
 		SetPaused(true);
 		break;
 	case SDLK_F3:
-		SetPaused(false);
+		if ((key.mod & SDL_KMOD_SHIFT) != 0)
+		{
+			RunFrame();
+		}
+		else
+		{
+			SetPaused(false);
+		}
 		break;
 	case SDLK_F4:
 		// Leave Alt+F4 to the desktop
@@ -463,6 +471,12 @@ void Application::CloseROM()
 	_host->UnloadROM();
 	_video->Clear();
 	SDL_SetWindowTitle(_window, ApplicationName);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Application::RunFrame()
+{
+	_host->RunFrame();
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -583,7 +597,7 @@ void Application::DrawFrame()
 	if (_host->IsROMLoaded())
 	{
 		std::string region = _host->GetActiveRegion();
-		_speedFrameCount += _video->Update(_renderer, _host->GetVDP(), _showBorders, (region == "E") || (region == "JPAL"));
+		_speedFrameCount += _video->Update(_renderer, _host->GetVDP(), _host->IsRunning(), _showBorders, (region == "E") || (region == "JPAL"));
 	}
 	Uint64 time = SDL_GetTicks();
 	if ((time - _speedStartTime) >= 1000)
@@ -746,6 +760,10 @@ void Application::DrawMenus()
 		if (ImGui::MenuItem("Run", "F3", false, loaded && !_host->IsRunning()))
 		{
 			SetPaused(false);
+		}
+		if (ImGui::MenuItem("Run One Frame", "Shift+F3", false, loaded))
+		{
+			RunFrame();
 		}
 		ImGui::Separator();
 		if (ImGui::MenuItem("Press Reset Button", nullptr, false, loaded))

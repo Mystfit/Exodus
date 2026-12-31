@@ -21,9 +21,9 @@ The Windows and macOS versions must keep working. Nothing here should change how
 | 0 | Prove that the core runs on Linux | Done |
 | 1 | Core without Win32 | Done, except for the items left open below |
 | 2 | Playable SDL3 program | Written and tested with scripts. Needs playing with a real window, speakers and gamepad. |
-| 3 | Debugger windows | Written and tested with scripts. Needs using on a real project. |
-| 4 | Run exactly one frame | Not started. The cause of the current problem is known. |
-| 5 | Libretro core | Not started. Needs stage 4. |
+| 3 | Debugger windows | Opens and steps with a real window and a commercial game. Needs using on a real project. |
+| 4 | Run exactly one frame | Done |
+| 5 | Libretro core | Not started |
 | 6 | Save states in memory | Not started |
 | 7 | Speed, memory and accuracy | Not started |
 | 8 | Move macOS and Windows to the SDL3 version | Not started. Ask the owner first. |
@@ -184,24 +184,35 @@ from `new[]` released with `delete` in `BusInterface::AddItemToThinVector`, and 
 
 ## Stage 4: run exactly one frame
 
-**The problem.** `System::ExecuteSystemStep` starts every device thread, advances, then stops them all again. Stopping during a frame
-loses sprites from the rest of that frame. With `5-sprite-reuse.bin`, 7 of 10 frames were wrong with 5ms steps. Running freely, all 10
-were right.
+`EmulatorHost::RunFrame` runs until the VDP finishes a picture. It uses `System::ExecuteSystemTimeslice`, which runs one timeslice and
+stops. The core doesn't know what a frame is. The host does, because the VDP ends a timeslice at vsync and reports that it's there.
 
-**The fix, tried in a throwaway copy.** Start the threads on the first call and leave them running between calls. All 40 pictures
-were then right, with steps of 1, 5, 16 and 20ms. Speed also went from about 80 to about 190 fps, and three runs of 120 frames were identical.
-It isn't on this branch, because it needs a proper design: the experiment never stopped the threads.
+- [x] Running by frame gives exactly the same emulation as running freely. Both use the same timeslices, because where one ends isn't
+      completely invisible to the devices. An earlier version used longer ones, and one to three pictures of each ROM changed on PAL.
+- [x] A frame ends where vsync starts, as that's already the end of a timeslice. `_lastRenderedFrameToken` increases a few lines later,
+      so waiting for that would need another timeslice, or show every picture one frame late.
+- [x] Stopping during a frame lost sprites, for two reasons. Both are fixed, and `ExecuteSystemStep` now gives the right pictures of
+      `5-sprite-reuse.bin` with steps of 1, 5, 16 and 20ms. The fixes are separate, as this is shared code.
+  - If the VDP stopped during a DMA, its new DMA thread started before there was a timeslice, and used the length of the previous one.
+    The VDP was then up to a whole step ahead of its renderer, permanently.
+  - A render thread which was told to stop threw away the timeslices it hadn't drawn yet. The YM2612 and SN76489 did this too.
+- [x] `Tests/FrameTest.cpp` checks this with ROMs it generates, on NTSC and PAL: no frame is skipped, repeated or partly drawn, no sound is
+      lost, and button changes apply to the next frame. It covers each screen mode, and saving, loading, stepping and breakpoints
+      between frames.
+- [x] It can also compare 100 consecutive frames of the test ROMs with `Tests/FrameChecksums.txt`, and with running freely. The ROMs aren't
+      in the repository.
+- [x] The application has System > Run One Frame, with Shift+F3.
 
-- [ ] Add a function to `System` which runs until the VDP finishes a frame, leaving the threads paused but alive. A new frame is
-      counted where `_lastRenderedFrameToken` is increased, in `S315-5313_Rendering.cpp`.
-- [ ] Before returning, wait for the render threads of the VDP, YM2612 and SN76489. They can be up to four timeslices behind. Read the
-      `##FIX##` comments in `RenderThread` first: the counter meant for this isn't reliable.
-- [ ] Stop the threads for save states, reset, loading a ROM, and shutting down.
-- [ ] Find out why stopping loses sprites, and fix that too. The Windows debugger uses the same function to step, so it may be affected.
-      Check there before assuming so.
-- [ ] Add a test which compares 100 consecutive frames of each test ROM with stored pictures.
+**Not kept: leaving the threads waiting between frames.** The plan was to do this for speed. Once stopping no longer lost work, it was only
+9 to 22% faster. It needed another state in `System` which every operation had to handle, and a new function in every device, so the simpler
+version is better. If speed becomes a problem in stage 5, measure this again.
 
-**Done when:** that test passes 20 times in a row, and no frame needs more than one call.
+**Known limits:**
+
+- When `RunFrame` returns, the last pixels of the bottom border haven't been drawn, because the VDP moves to the next line before the end of
+  the current one. The picture inside the borders is always complete.
+- With `ExecuteSystemStep`, some pictures of `4-direct-color-dma.bin` differ from running freely, because steps end in the middle of its DMA.
+  The exact reason isn't known. `RunFrame` isn't affected.
 
 ## Stage 5: libretro core
 
@@ -229,8 +240,9 @@ several each frame.
 - [ ] Fix the messages after loading: "Failed to find matching line state change in RevokeSetLineState". They come from comparing a saved
       `AccessTime` with a recalculated one for exact equality. One possible cause is that the time loses precision when it's written as text.
 - [ ] Add a binary format with a fixed maximum size, for `retro_serialize`. Keep the existing format for the application.
-- [ ] Make loading exact. With the stage 4 experiment, four of the five test cases resumed with identical pictures (ROMs 1, 3 and 5, and a
-      game). ROM 2 didn't: its stray dots moved, so timing isn't restored exactly.
+- [ ] Make loading exact. With `exodus-headless --by-frame --state`, all five test ROMs now give the same picture 30 frames after loading.
+      Compare every one of those frames, over longer runs. ROM 2 didn't resume exactly in an earlier experiment: its stray dots moved, so
+      timing wasn't restored exactly.
 
 **Done when:** each test ROM gives the same 60 frames after loading a state as it did the first time.
 
@@ -267,9 +279,9 @@ testing on a real machine, so agree the timing with the owner first.
 
 ## Handover
 
-- **Last worked on:** stage 3.
-- **Next:** play some games and debug a project with the real window, then stage 4.
-- **Not checked:** that Windows and macOS still build. Stages 1 to 3 changed shared code, so build both before merging. On Linux, the shared
+- **Last worked on:** stage 4.
+- **Next:** stage 5. `RunFrame` is what `retro_run` needs. Also debug a project with the real window.
+- **Not checked:** that Windows and macOS still build. Stages 1 to 4 changed shared code, so build both before merging. On Linux, the shared
   and user interface source passes a syntax check against the macOS headers, apart from five files which failed before too. Nothing has
   been compiled with Visual Studio.
-- Plugins need rebuilding, because `ISystemDeviceInterface` has a new function, and `Processor` has new members.
+- Plugins need rebuilding, because `ISystemDeviceInterface`, `ISystemExtensionInterface`, `ISystemGUIInterface` and `IS315_5313` have new functions, and `Processor` has new members.
