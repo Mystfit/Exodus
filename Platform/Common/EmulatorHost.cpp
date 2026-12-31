@@ -29,6 +29,10 @@ static const char* const ButtonNames[(size_t)EmulatorHost::Button::Count] = {"Up
 static const wchar_t* const CartridgePortName = L"Cartridge Port";
 static const unsigned int MaximumROMSize = 0x400000;
 
+// This only exists so that RunFrame always returns, in nanoseconds. The longest possible frame is 512 lines, or about 33ms, with the
+// 240 line mode on an NTSC console.
+static const double MaximumRunFrameTime = 100000000.0;
+
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
@@ -114,6 +118,9 @@ bool EmulatorHost::Start()
 	}
 	_system = systemInfo.GetAllocator()(*this);
 	_system->SetThrottlingState(_configuration.enableThrottling);
+
+	// RunFrame needs this. SendButtonChanges doesn't send anything while the system is stopped, so a paused game still ignores input.
+	_system->SetAcceptInputWhenStoppedState(true);
 	_system->SetRunWhenProgramModuleLoadedState(false);
 	_system->SetEnablePersistentState(_configuration.enableBackupRAMFiles);
 
@@ -439,6 +446,48 @@ void EmulatorHost::SetThrottling(bool state)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+bool EmulatorHost::RunFrame()
+{
+	if (!IsROMLoaded())
+	{
+		return false;
+	}
+
+	// If the last frame finished, nothing has stopped at a breakpoint. One could still be about to reach a breakpoint, so don't go
+	// past it.
+	Stop();
+	if (!_finishedFrame)
+	{
+		LeaveBreakpoints();
+	}
+	_finishedFrame = false;
+	PrepareToRun(nullptr);
+	QueueButtonChanges();
+
+	// The VDP ends a timeslice at vsync, so this takes one or two of them. The system can already be there when this starts, so check
+	// that this is a new picture.
+	bool startedAtEnd = _vdp->GetImageDrawingBufferAtVSync();
+	unsigned int startToken = _vdp->GetImageLastRenderedFrameToken();
+	double totalTime = 0;
+	while (totalTime < MaximumRunFrameTime)
+	{
+		double executedTime = 0;
+		if (!_system->ExecuteSystemTimeslice(executedTime))
+		{
+			_stoppedProcessors = FindStoppedProcessors();
+			return false;
+		}
+		totalTime += executedTime;
+		if (_vdp->GetImageDrawingBufferAtVSync() && (!startedAtEnd || (_vdp->GetImageLastRenderedFrameToken() != startToken)))
+		{
+			_finishedFrame = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // Debugging functions
 //----------------------------------------------------------------------------------------------------------------------
 std::vector<IProcessor*> EmulatorHost::GetProcessors() const
@@ -533,10 +582,11 @@ void EmulatorHost::LeaveBreakpoints(const IProcessor* ignoredProcessor)
 		}
 	}
 	_stoppedProcessors.clear();
+	_finishedFrame = false;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void EmulatorHost::StartSystem(IProcessor* steppingProcessor)
+void EmulatorHost::PrepareToRun(IProcessor* steppingProcessor)
 {
 	_steppingProcessor = steppingProcessor;
 	_stoppedProcessors.clear();
@@ -546,6 +596,13 @@ void EmulatorHost::StartSystem(IProcessor* steppingProcessor)
 	{
 		_watchpointHitCounts[processor] = GetWatchpointHitCount(*processor);
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::StartSystem(IProcessor* steppingProcessor)
+{
+	PrepareToRun(steppingProcessor);
+	_finishedFrame = false;
 	_stopRequested = false;
 	_system->RunSystem();
 	_resendButtons = true;
@@ -700,10 +757,15 @@ void EmulatorHost::SetButtonState(unsigned int port, Button button, bool pressed
 void EmulatorHost::SendButtonChanges()
 {
 	// The system ignores input while it's stopped
-	if (!IsRunning())
+	if (IsRunning())
 	{
-		return;
+		QueueButtonChanges();
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::QueueButtonChanges()
+{
 	for (unsigned int portNo = 0; portNo < ControllerPortCount; ++portNo)
 	{
 		ControllerPort& port = _ports[portNo];

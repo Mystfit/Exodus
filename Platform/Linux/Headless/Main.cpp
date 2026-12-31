@@ -54,9 +54,10 @@ private:
 };
 std::atomic<unsigned long long> HeadlessAudioOutput::totalFrameCount;
 
-static bool SavePicture(IS315_5313& vdp, const char* path)
+// Saves the last complete picture. After stopping at the end of a frame, that's the one which the VDP has just drawn.
+static bool SavePicture(IS315_5313& vdp, const char* path, bool drawingPlane)
 {
-	unsigned int plane = vdp.GetImageCompletedBufferPlaneNo();
+	unsigned int plane = drawingPlane? vdp.GetImageDrawingBufferPlaneNo(): vdp.GetImageCompletedBufferPlaneNo();
 	vdp.LockImageBufferData(plane);
 	unsigned int startX, endX, startY, endY;
 	vdp.GetImageBufferActiveScanPosY(plane, startY, endY);
@@ -86,10 +87,19 @@ static double GetSeconds()
 }
 
 // Runs until the given number of further frames are complete, and returns the number which were. A step of 0 lets the system run
-// freely on its own thread, so it usually goes slightly further. Otherwise, it advances by that many milliseconds at a time.
-static unsigned int RunFrames(ISystemGUIInterface& system, IS315_5313& vdp, unsigned int frameCount, double step, double timeout)
+// freely on its own thread, so it usually goes slightly further. Otherwise, it advances by that many milliseconds at a time, or by
+// one frame at a time if the step is negative.
+static unsigned int RunFrames(EmulatorHost& host, unsigned int frameCount, double step, double timeout)
 {
+	ISystemGUIInterface& system = host.GetSystem();
+	IS315_5313& vdp = host.GetVDP();
 	double endTime = GetSeconds() + timeout;
+	if (step < 0)
+	{
+		unsigned int framesDone = 0;
+		while ((framesDone < frameCount) && (GetSeconds() < endTime) && host.RunFrame()) ++framesDone;
+		return framesDone;
+	}
 	unsigned int startToken = vdp.GetImageLastRenderedFrameToken();
 	if (step <= 0) system.RunSystem();
 	while (((vdp.GetImageLastRenderedFrameToken() - startToken) < frameCount) && (GetSeconds() < endTime))
@@ -115,6 +125,7 @@ static int Run(int argc, char** argv)
 		std::string argument = argv[i];
 		if ((argument == "--frames") && ((i + 1) < argc)) frameCount = (unsigned int)atoi(argv[++i]);
 		else if ((argument == "--step") && ((i + 1) < argc)) step = atof(argv[++i]);
+		else if (argument == "--by-frame") step = -1;
 		else if ((argument == "--audio") && ((i + 1) < argc)) audioPath = argv[++i];
 		else if (argument == "--state") testState = true;
 		else if (argument == "--verbose") verbose = true;
@@ -122,7 +133,7 @@ static int Run(int argc, char** argv)
 	}
 	if (paths.size() != 2)
 	{
-		fprintf(stderr, "usage: exodus-headless [--frames count] [--step milliseconds] [--audio path] [--state] [--verbose] rom.bin picture.ppm\n");
+		fprintf(stderr, "usage: exodus-headless [--frames count] [--step milliseconds | --by-frame] [--audio path] [--state] [--verbose] rom.bin picture.ppm\n");
 		return 2;
 	}
 
@@ -165,12 +176,12 @@ static int Run(int argc, char** argv)
 
 	// The first frames are slower, so they aren't included in the reported speed
 	const unsigned int warmUpFrames = 20;
-	unsigned int framesDone = RunFrames(system, *vdp, warmUpFrames, step, 60);
+	unsigned int framesDone = RunFrames(host, warmUpFrames, step, 60);
 	double startTime = GetSeconds();
-	unsigned int measuredFrames = (frameCount > framesDone)? RunFrames(system, *vdp, frameCount - framesDone, step, 60): 0;
+	unsigned int measuredFrames = (frameCount > framesDone)? RunFrames(host, frameCount - framesDone, step, 60): 0;
 	double elapsedTime = GetSeconds() - startTime;
 	framesDone += measuredFrames;
-	bool result = SavePicture(*vdp, paths[1]) && (framesDone >= frameCount);
+	bool result = SavePicture(*vdp, paths[1], step < 0) && (framesDone >= frameCount);
 
 	// Check that a saved state gives the same picture as carrying on would have
 	if (testState)
@@ -179,13 +190,13 @@ static int Run(int argc, char** argv)
 		double times[3] = {GetSeconds()};
 		bool saved = system.SaveState(UTF8ToUTF16(statePath.c_str()), ISystemGUIInterface::FileType::ZIP, false);
 		times[1] = GetSeconds();
-		RunFrames(system, *vdp, 30, (step > 0)? step: 5, 60);
-		result = SavePicture(*vdp, (std::string(paths[1]) + ".continued.ppm").c_str()) && result;
+		RunFrames(host, 30, (step != 0)? step: 5, 60);
+		result = SavePicture(*vdp, (std::string(paths[1]) + ".continued.ppm").c_str(), step < 0) && result;
 		double loadStart = GetSeconds();
 		bool restored = system.LoadState(UTF8ToUTF16(statePath.c_str()), ISystemGUIInterface::FileType::ZIP, false);
 		times[2] = GetSeconds();
-		RunFrames(system, *vdp, 30, (step > 0)? step: 5, 60);
-		result = SavePicture(*vdp, (std::string(paths[1]) + ".restored.ppm").c_str()) && result && saved && restored;
+		RunFrames(host, 30, (step != 0)? step: 5, 60);
+		result = SavePicture(*vdp, (std::string(paths[1]) + ".restored.ppm").c_str(), step < 0) && result && saved && restored;
 		fprintf(stderr, "state: saved %s in %.0f ms, loaded %s in %.0f ms\n", saved? "ok": "FAILED", (times[1] - times[0]) * 1000, restored? "ok": "FAILED", (times[2] - loadStart) * 1000);
 	}
 

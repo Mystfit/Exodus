@@ -62,6 +62,13 @@ public:
 	bool HardReset();
 	void SetThrottling(bool state);
 
+	// Runs until the console has finished its next picture, then returns with the system stopped. This sends any button changes
+	// first, and doesn't limit the speed. The picture is in the VDP's drawing plane until the system runs again, and the audio
+	// outputs have received all of the sound up to this point. The last few pixels of the bottom border are drawn after this, but the
+	// emulation is exactly the same as when running freely. This returns false if there's no ROM, or a breakpoint or watchpoint
+	// stopped the system first. Calling this again then runs the rest of the frame.
+	bool RunFrame();
+
 	// Debugging functions. The system also stops by itself when it reaches a breakpoint or watchpoint, so check IsRunning. Each of
 	// these stops the system first if it's running. StepInto returns with the system stopped. The others leave it running if they
 	// haven't finished yet, and it stops when they have.
@@ -137,7 +144,9 @@ private:
 	bool LoadModule(const std::string& path, const std::wstring& portName, unsigned int& moduleID);
 	bool GetConsoleSetting(const std::wstring& name, unsigned int& settingID, ModuleSettingInfo& info) const;
 	bool SelectConsoleSettingOption(const std::wstring& name, const std::wstring& optionName);
+	void PrepareToRun(IProcessor* steppingProcessor);
 	void StartSystem(IProcessor* steppingProcessor = nullptr);
+	void QueueButtonChanges();
 	std::vector<IProcessor*> FindStoppedProcessors() const;
 	std::vector<IProcessor*> GetStoppedProcessors() const;
 	void LeaveBreakpoints(const IProcessor* ignoredProcessor = nullptr);
@@ -155,6 +164,7 @@ private:
 	std::string _romRegion;
 	ControllerPort _ports[ControllerPortCount];
 	bool _resendButtons = true;
+	bool _finishedFrame = false;
 	mutable bool _stopRequested = true;
 	mutable std::vector<IProcessor*> _stoppedProcessors;
 	IProcessor* _steppingProcessor = nullptr;
