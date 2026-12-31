@@ -3,13 +3,19 @@ title: Linux gets a new front end on SDL3 and Dear ImGui instead of another set 
 author: Byron
 date: 2026-12-31
 branch: linux-support
-cost: { minutes: 31, tokens: 548006 }
+cost: { minutes: 32, tokens: 551120 }
 id: l-fbb20427
 scope: repo
 status: active
 src: agent
 touches:
   - Platform/Linux/CMakeLists.txt
+  - System/DeviceContext.cpp
+  - System/System.cpp
+  - System/ExecutionManager.inl
+  - ExodusSDK/Processor/Processor.cpp
+  - ExodusSDK/DeviceInterface/Data.inl
+  - Platform/Common/EmulatorHost.cpp
 ---
 
 ## Decided
@@ -21,14 +27,25 @@ touches:
 - Treat a nearly empty queue as an underrun, instead of an empty one. SDL keeps a few samples for resampling once the speed isn't exactly 1, so the queue never reaches zero, and every burst clicked without being noticed.
 - Keep everything that doesn't need SDL in a separate host class, because the libretro core needs the same loading, input and backup RAM code.
 - In the code: `AudioOutput::PlaySamples` in `Platform/SDL/AudioOutput.cpp`, and `Platform/Common/EmulatorHost.cpp`.
+- Fix these in the shared core instead of working around them in the Linux host, because pausing, saving and stepping on Windows and macOS run the same code.
+- A worker thread checks both "is there a new timeslice" and "should I stop" every time before it waits, because a stop request sent while it had released its lock was missed, and stopping hung about once in 10,000 times.
+- Keep the thread counters in the execution manager, not on the stack of the function which starts a timeslice, because workers read them after saying they've finished.
+- The host remembers which processor stopped the system when it first notices, because the breakpoint may be deleted before the next step, and then the step ran several instructions.
+- In the code: `DeviceContext::ExecuteWorkerThread...`, `ExecutionManager::ExecuteTimeslice`, `EmulatorHost::IsRunning` and `EmulatorHost::LeaveBreakpoints`.
 
 ## Tried and ruled out
 - Libretro as the only front end: it has no way to show the debugger.
 - Qt: a much larger dependency, and every view would still need rewriting.
 - Wine: it runs the Windows version, so there still wouldn't be a Linux one.
 - Measuring gaps with `SDL_AUDIO_DRIVER=disk`: it gave odd wave periods and a pitch of about 438 Hz for a 440 Hz tone, even for a plain program without the emulator. The core's own output was exact. Replacing the device with a thread that reads 1024 frames on an exact schedule showed the real problems, and let the card run fast or slow on purpose.
+- Trusting a sanitizer report about a wild pointer in `Z80::LoadState` and `M68000::LoadState`: the address was meaningless. `Data::Resize` shifted by -1 for the 0 bit objects made by default constructors, so clang treated everything after it as unreachable and ran on into another check. Look for an earlier "shift exponent" message before believing the crash.
+- Building with only the undefined behaviour sanitizer: `-Wl,-z,defs` rejects it in the plugins. Use it together with `-fsanitize=address -shared-libsan`.
 
 ## Watch out
 - `YM2612` and `SN76489` open their audio stream in the constructor, before the system interface is set. The host's output has to be connected in `BuildDevice`.
 - `iswprint` in `Support Libraries/HierarchicalStorage/HierarchicalStorageTree.cpp` only accepts ASCII in the default locale, which silently breaks ROM paths containing other characters.
 - Backup RAM is only written when a ROM is unloaded, so programs must call `EmulatorHost::Shutdown` before they exit.
+- A stop during a frame can lose sprites from the rest of that frame, so the picture isn't reliable while stepping. That's stage 4 of `Platform/Linux/Plan.md`.
+- Rolling back must restore the position in the trace along with its entries. Restoring only `_traceLog` in `Processor.cpp` left empty and repeated rows after each stop.
+- The VDP's registers have values but no `GenericAccessDataInfo`, so windows made from descriptions show nothing for them.
+- For column scrolling, the partial column on the left uses its own scroll value from VSRAM 0x4C and 0x4E. Checking the planes window against the VDP's own record for each pixel showed that; screenshots looked right without it.

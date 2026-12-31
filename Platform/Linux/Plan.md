@@ -21,7 +21,7 @@ The Windows and macOS versions must keep working. Nothing here should change how
 | 0 | Prove that the core runs on Linux | Done |
 | 1 | Core without Win32 | Done, except for the items left open below |
 | 2 | Playable SDL3 program | Written and tested with scripts. Needs playing with a real window, speakers and gamepad. |
-| 3 | Debugger windows | Not started |
+| 3 | Debugger windows | Written and tested with scripts. Needs using on a real project. |
 | 4 | Run exactly one frame | Not started. The cause of the current problem is known. |
 | 5 | Libretro core | Not started. Needs stage 4. |
 | 6 | Save states in memory | Not started |
@@ -106,7 +106,9 @@ application.
 - [x] Load ROMs from a file dialog, the command line, and by dropping a file on the window. Detect the region, or choose one.
 - [x] Save states, settings, screenshots, and backup RAM.
 - [ ] Play games for 30 minutes on Wayland and X11, with sound and a gamepad.
-- [ ] Save backup RAM while a game is running. It's only written when the ROM is unloaded, so a crash or power failure loses it.
+
+Saving backup RAM while a game is running was considered, and left for later as a separate feature, because the original doesn't do it
+either. Backup RAM is written when the ROM is unloaded, and players can save states.
 
 **Done when:** games can be played for 30 minutes on Wayland and X11, with sound and a controller.
 
@@ -134,19 +136,51 @@ runs 0.3% faster or slower than it should. The test ROMs give the same pictures 
 
 ## Stage 3: debugger windows
 
-There are 28 existing views. Two shared interfaces cover many of them, so start with general windows for those:
+The aim is Mega Drive development. Two shared interfaces provide most of what the windows need:
 
-- `GenericAccess` describes registers as pages of named values.
+- `GenericAccess` describes registers as pages of named values. The VDP registers have values but no descriptions.
 - `IProcessor` gives disassembly, breakpoints, watchpoints, the call stack and trace.
 
-- [ ] Processors: disassembly, registers, breakpoints, stepping.
-- [ ] Memory viewer and editor.
-- [ ] VDP: palettes, VRAM, planes, sprites, and pixel information.
-- [ ] YM2612 and SN76489.
+- [x] Processors: disassembly, registers, breakpoints, watchpoints, call stack, trace, exceptions, active disassembly, stepping.
+- [x] Memory viewer and editor.
+- [x] VDP: palettes, patterns, planes, sprites, registers, port monitor, and pixel information.
+- [x] YM2612 and SN76489.
+- [ ] Use it to debug a real project, in a real window.
+- [ ] YM2612 operator view: the original draws the envelope of each operator. Its values are in the YM2612 debugger window, without the
+      picture.
+- [ ] Event log: filter it by level, and clear it.
+- [ ] Keep breakpoints and watchpoints after closing.
 - [ ] Remove `HWND` from the shared interfaces, or leave `IUIManager` and `ViewBase` to the old versions. They're the only shared
       interfaces which contain one, and they're excluded when `EXODUS_NO_WIN32` is defined.
 
 **Done when:** everything in the existing debugger can be done in the new one.
+
+**Checked:** `Tests/DebuggerTest.cpp` covers stepping, breakpoints, watchpoints and the trace. Scripts used the windows with SDL's
+offscreen video. All of them open together at 60 fps, including while changing ROM and loading states. The area which the planes window
+shows as on screen matches the VDP's own record for every pixel, in each scrolling mode without interlacing. Both tests and the
+application run with the address and undefined behaviour sanitizers. They still report two harmless faults in the original code: memory
+from `new[]` released with `delete` in `BusInterface::AddItemToThinVector`, and a reference to a missing parent in
+`HierarchicalStorageNode::GetParent`.
+
+**Problems in the shared code which this found and fixed**, each group in its own branch from `master` as in stage 2.
+
+`fix-stopping-and-stepping`:
+
+- Stopping hung about once in 10,000 times, because a thread missed the request. This affected pausing, saving and stepping.
+- Stepping one device never finished if another one was at a breakpoint.
+- A worker thread could read counters which no longer existed, after the end of a timeslice.
+
+`fix-breakpoint-counters-and-trace`:
+
+- Turning on "break on counter" before setting a counter crashed with a division by zero.
+- After each stop, the trace had missing, empty or repeated entries. Loading a debugger state could write past the end of it.
+
+`fix-uninitialized-values`:
+
+- The VDP could read outside its sprite memory just after starting, and crash.
+- After loading a state, writes which it contained could be treated as unfinished, and lost in a rollback.
+- Mapping a device to a bus read an unset value, because the constructor cleared the wrong one.
+- `Data` used shifts which aren't defined for 0 or 32 bits. Compilers may remove the code after them.
 
 ## Stage 4: run exactly one frame
 
@@ -233,9 +267,9 @@ testing on a real machine, so agree the timing with the owner first.
 
 ## Handover
 
-- **Last worked on:** stage 2.
-- **Next:** play some games with the real window, then stage 3.
-- **Not checked:** that Windows and macOS still build. Stages 1 and 2 changed shared code, so build both before merging. On Linux, the shared
+- **Last worked on:** stage 3.
+- **Next:** play some games and debug a project with the real window, then stage 4.
+- **Not checked:** that Windows and macOS still build. Stages 1 to 3 changed shared code, so build both before merging. On Linux, the shared
   and user interface source passes a syntax check against the macOS headers, apart from five files which failed before too. Nothing has
   been compiled with Visual Studio.
-- Plugins need rebuilding, because `ISystemDeviceInterface` has a new function.
+- Plugins need rebuilding, because `ISystemDeviceInterface` has a new function, and `Processor` has new members.

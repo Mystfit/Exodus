@@ -1,11 +1,13 @@
 // Exodus, using SDL for video, audio and input, and Dear ImGui for the user interface. See Platform/Linux/Readme.md.
 #include "../Common/EmulatorHost.h"
 #include "AudioOutput.h"
+#include "Debugger.h"
 #include "Input.h"
 #include "Settings.h"
 #include "VideoOutput.h"
 #include <SDL3/SDL.h>
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_sdlrenderer3.h"
 #include <algorithm>
@@ -58,14 +60,15 @@ private:
 	SDL_Renderer* _renderer = nullptr;
 	Uint32 _romChosenEvent = 0;
 	std::string _dataDirectory;
+	std::string _layoutPath;
 	std::unique_ptr<Settings> _settings;
 	std::unique_ptr<EmulatorHost> _host;
 	std::unique_ptr<VideoOutput> _video;
+	std::unique_ptr<Debugger> _debugger;
 	Input _input;
 	std::vector<std::string> _recentROMs;
 
 	bool _quit = false;
-	bool _paused = false;
 	bool _fullScreen = false;
 	bool _fastForward = false;
 	bool _limitSpeed = true;
@@ -148,7 +151,8 @@ bool Application::Start()
 	// Set up the user interface. The size of a window is measured in pixels on X11, but not on Wayland, so only apply the part of
 	// the display scale that the window doesn't.
 	ImGui::CreateContext();
-	ImGui::GetIO().IniFilename = nullptr;
+	_layoutPath = _dataDirectory + "/Layout.ini";
+	ImGui::GetIO().IniFilename = _layoutPath.c_str();
 	ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 	float scale = SDL_GetWindowDisplayScale(_window) / SDL_GetWindowPixelDensity(_window);
 	ImGui::GetStyle().ScaleAllSizes(scale);
@@ -177,6 +181,8 @@ bool Application::Start()
 		return false;
 	}
 	_host->SetRegion(_region);
+	_debugger.reset(new Debugger(*_host, _window, _renderer, *_video));
+	_debugger->LoadSettings(*_settings);
 	return true;
 }
 
@@ -199,6 +205,11 @@ void Application::Shutdown()
 			_settings->SetInt("WindowHeight", height);
 		}
 		_input.SaveSettings(*_settings);
+		if (_debugger != nullptr)
+		{
+			_debugger->SaveSettings(*_settings);
+			ImGui::SaveIniSettingsToDisk(_layoutPath.c_str());
+		}
 		_settings->SetInt("LimitSpeed", _limitSpeed);
 		_settings->SetInt("ShowBorders", _showBorders);
 		_settings->SetInt("WholeMultiples", _wholeMultiples);
@@ -267,7 +278,7 @@ int Application::Run(int argc, char** argv)
 			{
 				HandleEvent(event);
 			}
-			_input.UpdateControllers(*_host, !ImGui::GetIO().WantTextInput);
+			_input.UpdateControllers(*_host, !ImGui::GetIO().WantTextInput && !_debugger->UsesKeyboard());
 			_host->SendButtonChanges();
 			DrawFrame();
 		}
@@ -305,6 +316,10 @@ void Application::HandleEvent(const SDL_Event& event)
 		{
 			ShowMessage("Could not show the file window: " + *path);
 		}
+	}
+	else if ((event.type == SDL_EVENT_KEY_DOWN) && _debugger->HandleKeyDown(event.key))
+	{
+		// This was for a debugger window
 	}
 	else if ((event.type == SDL_EVENT_KEY_DOWN) && !event.key.repeat)
 	{
@@ -439,7 +454,6 @@ void Application::OpenROM(const std::string& path)
 	_recentROMs.insert(_recentROMs.begin(), path);
 	_recentROMs.resize(std::min(_recentROMs.size(), MaximumRecentROMs));
 	SDL_SetWindowTitle(_window, (_host->GetROMName() + " - " + ApplicationName).c_str());
-	_paused = false;
 	_host->Run();
 }
 
@@ -448,19 +462,17 @@ void Application::CloseROM()
 {
 	_host->UnloadROM();
 	_video->Clear();
-	_paused = false;
 	SDL_SetWindowTitle(_window, ApplicationName);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 void Application::SetPaused(bool state)
 {
-	if (!_host->IsROMLoaded() || (_paused == state))
+	if (!_host->IsROMLoaded())
 	{
 		return;
 	}
-	_paused = state;
-	if (_paused)
+	if (state)
 	{
 		_host->Stop();
 	}
@@ -590,6 +602,7 @@ void Application::DrawFrame()
 	{
 		DrawMenus();
 	}
+	_debugger->DrawWindows();
 	if (_showControls)
 	{
 		DrawControlsWindow();
@@ -603,19 +616,26 @@ void Application::DrawFrame()
 		DrawLogWindow();
 	}
 	DrawMessage();
-	ImGui::Render();
 
-	// Draw the picture below the menus
+	// Draw the picture in the space which the debugger windows leave
+	ImVec2 uiScale = ImGui::GetIO().DisplayFramebufferScale;
+	SDL_FRect area = {};
+	const ImGuiDockNode* centre = ImGui::DockBuilderGetCentralNode(_debugger->GetDockSpaceID());
+	if (centre != nullptr)
+	{
+		// The menus cover it when using the full screen
+		float menuHeight = _fullScreen? (ImGui::GetMainViewport()->WorkPos.y - ImGui::GetMainViewport()->Pos.y): 0.0f;
+		menuHeight = (centre->Pos.y <= ImGui::GetMainViewport()->WorkPos.y)? menuHeight: 0.0f;
+		area = {centre->Pos.x * uiScale.x, (centre->Pos.y - menuHeight) * uiScale.y, centre->Size.x * uiScale.x, (centre->Size.y + menuHeight) * uiScale.y};
+	}
+	if (_host->IsROMLoaded())
+	{
+		_video->DrawOverlays(*ImGui::GetBackgroundDrawList(), _host->GetVDP());
+	}
+	ImGui::Render();
 	SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
 	SDL_RenderClear(_renderer);
-	int width;
-	int height;
-	SDL_GetRenderOutputSize(_renderer, &width, &height);
-	float menuHeight = _fullScreen? 0.0f: (ImGui::GetMainViewport()->WorkPos.y - ImGui::GetMainViewport()->Pos.y) * SDL_GetWindowPixelDensity(_window);
-	SDL_FRect area = {0.0f, menuHeight, (float)width, (float)height - menuHeight};
-	_video->Draw(_renderer, area, _wholeMultiples, _smooth);
-
-	const ImVec2& uiScale = ImGui::GetIO().DisplayFramebufferScale;
+	_video->Draw(_renderer, area, _wholeMultiples, _smooth, uiScale);
 	SDL_SetRenderScale(_renderer, uiScale.x, uiScale.y);
 	ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), _renderer);
 	SDL_SetRenderScale(_renderer, 1.0f, 1.0f);
@@ -719,11 +739,11 @@ void Application::DrawMenus()
 	}
 	if (ImGui::BeginMenu("System"))
 	{
-		if (ImGui::MenuItem("Pause", "F2", false, loaded && !_paused))
+		if (ImGui::MenuItem("Pause", "F2", false, loaded && _host->IsRunning()))
 		{
 			SetPaused(true);
 		}
-		if (ImGui::MenuItem("Run", "F3", false, loaded && _paused))
+		if (ImGui::MenuItem("Run", "F3", false, loaded && !_host->IsRunning()))
 		{
 			SetPaused(false);
 		}
@@ -772,6 +792,7 @@ void Application::DrawMenus()
 		ImGui::MenuItem("Event Log", nullptr, &_showLog);
 		ImGui::EndMenu();
 	}
+	_debugger->DrawMenu();
 	if (ImGui::BeginMenu("Settings"))
 	{
 		ImGui::MenuItem("Controls...", nullptr, &_showControls);
@@ -787,7 +808,7 @@ void Application::DrawMenus()
 	if (_host->IsROMLoaded())
 	{
 		char text[32] = "Paused";
-		if (!_paused)
+		if (_host->IsRunning())
 		{
 			snprintf(text, sizeof(text), "%.0f fps", _framesPerSecond);
 		}

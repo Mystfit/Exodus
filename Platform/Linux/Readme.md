@@ -1,7 +1,7 @@
 # Exodus on Linux
 
-This plays games in a window, with sound, controllers, save states and backup RAM. It uses SDL3 and Dear ImGui. The debugger windows
-from the Windows and macOS versions aren't here yet. [Plan.md](Plan.md) describes the remaining work.
+This plays games in a window, with sound, controllers, save states and backup RAM, and has windows for debugging them. It uses SDL3 and
+Dear ImGui. [Plan.md](Plan.md) describes the remaining work.
 
 ## Building
 
@@ -48,6 +48,35 @@ Settings, states, screenshots and backup RAM are in `~/.local/share/Exodus`.
 - Backup RAM and states are named after the ROM file, so two ROMs with the same file name share them.
 - Some games are slow. See the plan.
 
+## Debugging games
+
+Open windows from the Debug menu. Debug > Use Standard Layout arranges the most useful ones around the picture. They can be moved, joined
+together as tabs, or docked at the sides, and they're in the same places next time.
+
+| Part | Windows |
+| --- | --- |
+| 68000 and Z80 | Disassembly, breakpoints, watchpoints, call stack, trace and registers |
+| 68000 | Exceptions, and active disassembly, which records what a game runs and writes source code from it |
+| Memory | An editor for each memory, and for everything each processor can see |
+| VDP | Palette, patterns, planes, sprites, registers, port monitor, layers, and what each pixel of the picture came from |
+| YM2612 and PSG | Registers, channels, and recording each channel to a WAV file |
+| System | Device control, which turns off, steps or resets each processor |
+
+While the disassembly has the focus, these keys work, and the game doesn't receive any keys:
+
+| Key | Purpose |
+| --- | --- |
+| F9 | Add or remove a breakpoint on the selected line. Clicking the margin does the same. |
+| F10, Ctrl+F10 | Step over, run to the selected line |
+| F11, Shift+F11 | Step into, step out |
+
+F2 and F3 pause and run from any window. F5 saves a state, so it doesn't continue as it does in some debuggers.
+
+- Values can be changed while a game is running, but it may write over them straight away.
+- Breakpoints and watchpoints aren't kept after the program closes.
+- A watchpoint only checks the address where an access starts. A long write to FF0064 doesn't count as an access to FF0066.
+- When a game stops during a frame, sprites can be missing from the rest of that frame. See stage 4 of the plan.
+
 ## Running without a window
 
 ```bash
@@ -72,9 +101,10 @@ When running freely it usually stops a few frames late, so don't use it to compa
 | --- | --- |
 | `CMakeLists.txt` | The build. It's separate from the one in the root, which is for macOS |
 | `../Common/EmulatorHost` | Loads the plugins, console, controllers and ROM, and provides the interfaces the system expects from its user interface. It doesn't use SDL, so every program shares it. |
-| `../SDL` | The application: window, sound, input, settings and menus |
+| `../SDL` | The application: window, sound, input, settings and menus. `Debugger` manages the debugger windows, which are in the files ending in `Windows`. |
 | `Headless/Main.cpp` | The program without a window |
 | `Tests/HostTest.cpp` | Checks controllers, regions, resets, states and backup RAM, using a ROM which it generates |
+| `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints and the trace |
 
 The build defines `EXODUS_NO_WIN32`. Shared code then uses standard C++ and POSIX instead of the Win32 API, and leaves out the
 existing user interface. Nothing comes from the macOS port. The linker rejects unresolved symbols, so a new use of a Win32 function

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <list>
 
 //----------------------------------------------------------------------------------------------------------------------
 VideoOutput::~VideoOutput()
@@ -14,7 +15,8 @@ unsigned int VideoOutput::Update(SDL_Renderer* renderer, IS315_5313& vdp, bool s
 {
 	unsigned int frameToken = vdp.GetImageLastRenderedFrameToken();
 	unsigned int newFrames = frameToken - _lastFrameToken;
-	if ((newFrames == 0) && (showBorders == _lastShowBorders))
+	bool showDrawing = vdp.GetVideoSingleBuffering();
+	if ((newFrames == 0) && (showBorders == _lastShowBorders) && !showDrawing)
 	{
 		return 0;
 	}
@@ -22,8 +24,7 @@ unsigned int VideoOutput::Update(SDL_Renderer* renderer, IS315_5313& vdp, bool s
 	_lastShowBorders = showBorders;
 
 	// Find the part of each line to show. The width can be changed between lines.
-	struct Line { unsigned int start; unsigned int width; };
-	unsigned int plane = vdp.GetImageCompletedBufferPlaneNo();
+	unsigned int plane = showDrawing? vdp.GetImageDrawingBufferPlaneNo(): vdp.GetImageCompletedBufferPlaneNo();
 	vdp.LockImageBufferData(plane);
 	unsigned int startY = 0;
 	unsigned int endY = vdp.GetImageBufferLineCount(plane);
@@ -75,6 +76,9 @@ unsigned int VideoOutput::Update(SDL_Renderer* renderer, IS315_5313& vdp, bool s
 		}
 	}
 	vdp.UnlockImageBufferData(plane);
+	_plane = plane;
+	_firstLine = startY;
+	_lines = std::move(lines);
 
 	// Pixels aren't square. In the 320 pixel mode, they're 32:35 on NTSC televisions. The 256 pixel mode covers the same width, so
 	// its pixels are wider.
@@ -98,7 +102,7 @@ unsigned int VideoOutput::Update(SDL_Renderer* renderer, IS315_5313& vdp, bool s
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void VideoOutput::Draw(SDL_Renderer* renderer, const SDL_FRect& area, bool wholeMultiples, bool smooth)
+void VideoOutput::Draw(SDL_Renderer* renderer, const SDL_FRect& area, bool wholeMultiples, bool smooth, const ImVec2& uiScale)
 {
 	if ((_texture == nullptr) || (_height == 0))
 	{
@@ -114,6 +118,9 @@ void VideoOutput::Draw(SDL_Renderer* renderer, const SDL_FRect& area, bool whole
 	target.h = (float)std::round(height);
 	target.x = std::floor(area.x + ((area.w - target.w) / 2));
 	target.y = std::floor(area.y + ((area.h - target.h) / 2));
+
+	_position = ImVec2(target.x / uiScale.x, target.y / uiScale.y);
+	_size = ImVec2(target.w / uiScale.x, target.h / uiScale.y);
 
 	// Pixels are never a whole number wide, so the nearest pixel would give uneven columns. The pixel art mode only blends the
 	// edges.
@@ -136,6 +143,7 @@ void VideoOutput::Clear()
 	SDL_DestroyTexture(_texture);
 	_texture = nullptr;
 	_pixels.clear();
+	_lines.clear();
 	_width = 0;
 	_height = 0;
 }
@@ -155,4 +163,85 @@ bool VideoOutput::SaveImage(const std::string& path) const
 #endif
 	SDL_DestroySurface(surface);
 	return result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Debugging functions
+//----------------------------------------------------------------------------------------------------------------------
+bool VideoOutput::GetPixelAt(const ImVec2& position, unsigned int& line, unsigned int& pixel) const
+{
+	float x = (position.x - _position.x) / _size.x;
+	float y = (position.y - _position.y) / _size.y;
+	if (_lines.empty() || !(x >= 0) || !(x < 1) || !(y >= 0) || !(y < 1))
+	{
+		return false;
+	}
+	size_t row = std::min((size_t)(y * (float)_lines.size()), _lines.size() - 1);
+	line = _firstLine + (unsigned int)row;
+	pixel = _lines[row].start + (unsigned int)(x * (float)_lines[row].width);
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+ImVec2 VideoOutput::GetPosition(unsigned int line, float pixel) const
+{
+	if (_lines.empty())
+	{
+		return _position;
+	}
+	float row = (float)line - (float)_firstLine;
+	const Line& entry = _lines[(size_t)std::clamp(row, 0.0f, (float)(_lines.size() - 1))];
+	float width = (float)std::max(entry.width, 1u);
+	return ImVec2(_position.x + (((pixel - (float)entry.start) / width) * _size.x), _position.y + ((row / (float)_lines.size()) * _size.y));
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void VideoOutput::DrawOverlays(ImDrawList& drawList, const IS315_5313& vdp) const
+{
+	if (_lines.empty())
+	{
+		return;
+	}
+	drawList.PushClipRect(_position, ImVec2(_position.x + _size.x, _position.y + _size.y));
+	if (vdp.GetVideoShowBoundaryActiveImage())
+	{
+		unsigned int startX;
+		unsigned int endX;
+		unsigned int startY;
+		unsigned int endY;
+		vdp.GetImageBufferActiveScanPosY(_plane, startY, endY);
+		vdp.GetImageBufferActiveScanPosX(_plane, startY, startX, endX);
+		drawList.AddRect(GetPosition(startY, (float)startX), GetPosition(endY, (float)endX), IM_COL32(0, 255, 0, 255));
+	}
+	auto drawSafeArea = [&](float margin, ImU32 color)
+	{
+		drawList.AddRect(ImVec2(_position.x + (_size.x * margin), _position.y + (_size.y * margin)), ImVec2(_position.x + (_size.x * (1 - margin)), _position.y + (_size.y * (1 - margin))), color);
+	};
+	if (vdp.GetVideoShowBoundaryTitleSafe())
+	{
+		drawSafeArea(0.1f, IM_COL32(204, 204, 0, 255));
+	}
+	if (vdp.GetVideoShowBoundaryActionSafe())
+	{
+		drawSafeArea(0.05f, IM_COL32(204, 0, 0, 255));
+	}
+	if (vdp.GetVideoEnableSpriteBoxing())
+	{
+		std::list<IS315_5313::SpriteBoundaryLineEntry> lines = vdp.GetSpriteBoundaryLines(_plane);
+		for (const IS315_5313::SpriteBoundaryLineEntry& line : lines)
+		{
+			drawList.AddLine(GetPosition((unsigned int)std::max(line.linePosYStart, 0), (float)line.linePosXStart), GetPosition((unsigned int)std::max(line.linePosYEnd, 0), (float)line.linePosXEnd), IM_COL32(255, 255, 255, 200));
+		}
+	}
+	if (vdp.GetVideoHighlightRenderPos() && vdp.GetCurrentRenderPosOnScreen())
+	{
+		// A single pixel is hard to see, so draw lines across the picture as well
+		unsigned int line = vdp.GetCurrentRenderPosScreenY();
+		float pixel = (float)vdp.GetCurrentRenderPosScreenX();
+		ImVec2 start = GetPosition(line, pixel);
+		ImVec2 end = GetPosition(line + 1, pixel + 1);
+		drawList.AddRectFilled(ImVec2(_position.x, start.y), ImVec2(_position.x + _size.x, end.y), IM_COL32(255, 0, 0, 90));
+		drawList.AddRectFilled(ImVec2(start.x - 1, start.y - 1), ImVec2(end.x + 1, end.y + 1), IM_COL32(255, 0, 0, 255));
+	}
+	drawList.PopClipRect();
 }
