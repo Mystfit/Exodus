@@ -43,6 +43,7 @@ private:
 	// Reserved character substitution functions
 	bool IsCharacterReserved(wchar_t character) const;
 	std::wstring GetNumericCharacterReference(wchar_t character) const;
+	std::wstring EscapeReservedCharacters(const std::wstring& text) const;
 
 private:
 	StorageMode _storageMode;
