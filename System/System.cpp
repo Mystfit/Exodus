@@ -2220,8 +2220,12 @@ void System::ExecuteDeviceStep(IDevice* device)
 		// advance the entire system by the target amount.
 		_executionManager.Rollback();
 
+		// Another device may request the system to stop before we reach the target time,
+		// if it encounters a breakpoint for example. That device can't advance past that
+		// point, so we need to stop here too, otherwise we'd never reach the target time.
+		_stopSystem = false;
 		double totalTimeExecuted = 0;
-		while (totalTimeExecuted < timeslice)
+		while ((totalTimeExecuted < timeslice) && !_stopSystem)
 		{
 			totalTimeExecuted += ExecuteSystemStepInternal(timeslice - totalTimeExecuted);
 		}
@@ -2245,9 +2249,11 @@ void System::ExecuteSystemStep(double targetTime)
 	// lost in the event of a rollback.
 	_executionManager.Commit();
 
-	// Advance the system until we reach the target time
+	// Advance the system until we reach the target time, or a device requests the system to
+	// stop, if it encounters a breakpoint for example.
+	_stopSystem = false;
 	double totalSystemExecutionTime = 0;
-	while (totalSystemExecutionTime < targetTime)
+	while ((totalSystemExecutionTime < targetTime) && !_stopSystem)
 	{
 		double timeRemainingToTarget = targetTime - totalSystemExecutionTime;
 		totalSystemExecutionTime += ExecuteSystemStepInternal(timeRemainingToTarget);
@@ -2397,8 +2403,13 @@ void System::ExecuteThread()
 	// lost in the event of a rollback.
 	_executionManager.Commit();
 
-	// Notify any waiting threads that the system is now started
-	_notifySystemStarted.notify_all();
+	// Notify any waiting threads that the system is now started. Note that we need to obtain
+	// the lock here, to ensure the thread which started the system is already waiting for this
+	// notification.
+	{
+		std::unique_lock<std::mutex> lock(_systemStateMutex);
+		_notifySystemStarted.notify_all();
+	}
 
 	// Main system loop
 	double accumulatedExecutionTime = 0;
