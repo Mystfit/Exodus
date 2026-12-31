@@ -61,6 +61,11 @@ public:
 	void LoadSettings(const Settings& settings);
 	void SaveSettings(Settings& settings) const;
 
+	// Layouts, which are which windows are open and where they are. Loading one takes effect in the next frame.
+	bool SaveLayout(const std::string& path) const;
+	bool LoadLayout(const std::string& path);
+	void ApplyLayout();
+
 	// User interface. HandleKeyDown returns true if a window used the key. UsesKeyboard is true if one that has the focus needs the
 	// keys which would otherwise go to the game.
 	void DrawMenu();
@@ -93,11 +98,17 @@ public:
 	void ShowDisassembly(const std::string& processorName, unsigned int address);
 	void ShowProcessorMemory(const std::string& processorName, unsigned int address);
 	void ShowVideoMemory(unsigned int address);
+	void ChooseFolder(const std::string& currentPath, const std::function<void(const std::string&)>& chosen);
 	void ChooseFile(bool save, const std::vector<FileFilter>& filters, const std::string& currentPath, const std::function<void(const std::string&)>& chosen);
+	void ChooseLayout(bool save);
 	void AddWindow(DebuggerWindow* window);
+
+	// Not every desktop adds the extension to the name of a new file
+	static std::string AddExtension(const std::string& path, const char* extension);
 
 private:
 	void UpdateDevices();
+	void OpenWindows(const std::vector<std::string>& titles);
 	void ShowStandardLayout();
 	DebuggerWindow* FindWindow(const std::string& title) const;
 	static void SDLCALL FileChosen(void* request, const char* const* files, int filter);
@@ -125,6 +136,7 @@ private:
 	std::vector<std::unique_ptr<FileRequest>> _chosenFiles;
 	ImGuiID _dockSpaceID = 0;
 	bool _standardLayoutRequested = false;
+	std::string _loadedLayout;
 	std::vector<std::string> _frontTitles;
 	int _frontTitlesDelay = 0;
 };

@@ -2,6 +2,13 @@
 #include "DataConversion/DataConversion.pkg"
 #include "imgui_internal.h"
 #include <algorithm>
+#include <fstream>
+#include <sstream>
+#include <string.h>
+
+// Layouts are in the format which ImGui uses, with a section for the names of the open windows. ImGui ignores that.
+static const char* const LayoutSection = "[Exodus][Windows]";
+static const char* const LayoutOpenWindow = "Open=";
 
 //----------------------------------------------------------------------------------------------------------------------
 // Windows
@@ -72,6 +79,7 @@ Debugger::Debugger(EmulatorHost& host, SDL_Window* window, SDL_Renderer* rendere
 //----------------------------------------------------------------------------------------------------------------------
 void Debugger::LoadSettings(const Settings& settings)
 {
+	std::vector<std::string> titles;
 	for (int i = 0; ; ++i)
 	{
 		std::string title = settings.Get("DebuggerWindow" + std::to_string(i));
@@ -79,11 +87,18 @@ void Debugger::LoadSettings(const Settings& settings)
 		{
 			break;
 		}
-		_openTitles.push_back(title);
+		titles.push_back(title);
 	}
+	OpenWindows(titles);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Debugger::OpenWindows(const std::vector<std::string>& titles)
+{
+	_openTitles = titles;
 	for (const std::unique_ptr<DebuggerWindow>& window : _windows)
 	{
-		window->isOpen = (std::find(_openTitles.begin(), _openTitles.end(), window->GetTitle()) != _openTitles.end());
+		window->isOpen = (std::find(titles.begin(), titles.end(), window->GetTitle()) != titles.end());
 	}
 }
 
@@ -102,6 +117,65 @@ void Debugger::SaveSettings(Settings& settings) const
 	{
 		settings.Set("DebuggerWindow" + std::to_string(count++), "");
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool Debugger::SaveLayout(const std::string& path) const
+{
+	std::ofstream file(path, std::ios::binary);
+	file << LayoutSection << "\n";
+	for (const std::unique_ptr<DebuggerWindow>& window : _windows)
+	{
+		if (window->isOpen)
+		{
+			file << LayoutOpenWindow << window->GetTitle() << "\n";
+		}
+	}
+	file << "\n" << ImGui::SaveIniSettingsToMemory();
+	file.close();
+	return file.good();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool Debugger::LoadLayout(const std::string& path)
+{
+	std::ifstream file(path, std::ios::binary);
+	std::stringstream contents;
+	contents << file.rdbuf();
+	if (!file || (contents.str().find(LayoutSection) == std::string::npos))
+	{
+		return false;
+	}
+	_loadedLayout = contents.str();
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Call this between frames, as it replaces everything ImGui knows about where windows are
+void Debugger::ApplyLayout()
+{
+	if (_loadedLayout.empty())
+	{
+		return;
+	}
+	std::vector<std::string> titles;
+	std::istringstream lines(_loadedLayout);
+	std::string line;
+	bool inSection = false;
+	while (std::getline(lines, line))
+	{
+		if (line.compare(0, 1, "[") == 0)
+		{
+			inSection = (line == LayoutSection);
+		}
+		else if (inSection && (line.compare(0, strlen(LayoutOpenWindow), LayoutOpenWindow) == 0))
+		{
+			titles.push_back(line.substr(strlen(LayoutOpenWindow)));
+		}
+	}
+	OpenWindows(titles);
+	ImGui::LoadIniSettingsFromMemory(_loadedLayout.data(), _loadedLayout.size());
+	_loadedLayout.clear();
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -223,6 +297,14 @@ void Debugger::DrawMenu()
 	{
 		_standardLayoutRequested = true;
 	}
+	if (ImGui::MenuItem("Load Layout...", "Ctrl+W"))
+	{
+		ChooseLayout(false);
+	}
+	if (ImGui::MenuItem("Save Layout..."))
+	{
+		ChooseLayout(true);
+	}
 	if (ImGui::MenuItem("Close All"))
 	{
 		for (const std::unique_ptr<DebuggerWindow>& window : _windows)
@@ -231,6 +313,19 @@ void Debugger::DrawMenu()
 		}
 	}
 	ImGui::EndMenu();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Debugger::ChooseLayout(bool save)
+{
+	ChooseFile(save, {{"Layouts", "ini"}}, "", [this, save](const std::string& chosenPath)
+	{
+		std::string path = save? AddExtension(chosenPath, ".ini"): chosenPath;
+		if (!(save? SaveLayout(path): LoadLayout(path)))
+		{
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, save? "Could not save the layout": "This isn't a layout", path.c_str(), _window);
+		}
+	});
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -380,6 +475,21 @@ void SDLCALL Debugger::FileChosen(void* requestPointer, const char* const* files
 		std::unique_lock<std::mutex> lock(debugger->_fileMutex);
 		debugger->_chosenFiles.push_back(std::move(request));
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+std::string Debugger::AddExtension(const std::string& path, const char* extension)
+{
+	return (path.find('.', path.find_last_of('/') + 1) == std::string::npos)? (path + extension): path;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Debugger::ChooseFolder(const std::string& currentPath, const std::function<void(const std::string&)>& chosen)
+{
+	FileRequest* request = new FileRequest();
+	request->debugger = this;
+	request->chosen = chosen;
+	SDL_ShowOpenFolderDialog(FileChosen, request, _window, currentPath.empty()? nullptr: currentPath.c_str(), false);
 }
 
 //----------------------------------------------------------------------------------------------------------------------

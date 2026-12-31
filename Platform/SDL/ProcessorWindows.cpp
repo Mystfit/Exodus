@@ -1240,12 +1240,7 @@ private:
 		std::string fileExtension = std::string(".") + extension;
 		_debugger.ChooseFile(true, {{description, extension}}, "", [this, fileExtension, function](const std::string& chosenPath)
 		{
-			// Not every desktop adds the extension
-			std::string path = chosenPath;
-			if (path.find('.', path.find_last_of('/') + 1) == std::string::npos)
-			{
-				path += fileExtension;
-			}
+			std::string path = Debugger::AddExtension(chosenPath, fileExtension.c_str());
 			IProcessor* processor = _debugger.GetProcessor(_processorName);
 			bool saved = false;
 			if (processor != nullptr)
