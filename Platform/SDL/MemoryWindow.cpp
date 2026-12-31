@@ -2,6 +2,7 @@
 #include "Debugger.h"
 #include "DebuggerWidgets.h"
 #include <algorithm>
+#include <fstream>
 #include <stdlib.h>
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -23,16 +24,9 @@ public:
 protected:
 	virtual void Draw()
 	{
-		_memory = _isProcessor? nullptr: dynamic_cast<IMemory*>(_debugger.GetDevice(_deviceName));
-		_processor = _isProcessor? _debugger.GetProcessor(_deviceName): nullptr;
-		if ((_memory == nullptr) && (_processor == nullptr))
+		if (!FindMemory())
 		{
 			ImGui::TextDisabled("Not available");
-			return;
-		}
-		_size = _isProcessor? (_processor->GetAddressBusMask() + 1): (_memory->GetMemoryEntryCount() * _memory->GetMemoryEntrySizeInBytes());
-		if (_size == 0)
-		{
 			return;
 		}
 		unsigned int digits = (unsigned int)ToHex(_size - 1, 1).size();
@@ -59,6 +53,12 @@ protected:
 		else
 		{
 			ImGui::Text("%s", ToHex(start, digits).c_str());
+		}
+
+		if (!_message.empty())
+		{
+			ImGui::SameLine();
+			ImGui::TextDisabled("%s", _message.c_str());
 		}
 
 		if (ImGui::BeginChild("Bytes", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav))
@@ -329,6 +329,63 @@ private:
 		}
 	}
 
+	// The memory may have gone by the time a file has been chosen
+	bool FindMemory()
+	{
+		_memory = _isProcessor? nullptr: dynamic_cast<IMemory*>(_debugger.GetDevice(_deviceName));
+		_processor = _isProcessor? _debugger.GetProcessor(_deviceName): nullptr;
+		_size = 0;
+		if (_processor != nullptr)
+		{
+			_size = _processor->GetAddressBusMask() + 1;
+		}
+		else if (_memory != nullptr)
+		{
+			_size = _memory->GetMemoryEntryCount() * _memory->GetMemoryEntrySizeInBytes();
+		}
+		return (_size > 0);
+	}
+
+	void SaveToFile(unsigned int start, unsigned int end)
+	{
+		_debugger.ChooseFile(true, {{"Binary files", "bin"}}, "", [this, start, end](const std::string& chosenPath)
+		{
+			std::string path = Debugger::AddExtension(chosenPath, ".bin");
+			std::vector<char> data;
+			if (FindMemory())
+			{
+				for (unsigned int address = start; (address <= end) && (address < _size); ++address)
+				{
+					data.push_back((char)ReadByte(address));
+				}
+			}
+			std::ofstream file(path, std::ios::binary);
+			file.write(data.data(), (std::streamsize)data.size());
+			file.close();
+			_message = (file.good()? "Saved ": "Could not save ") + path;
+		});
+	}
+
+	void LoadFromFile(unsigned int start)
+	{
+		_debugger.ChooseFile(false, {{"All files", "*"}}, "", [this, start](const std::string& path)
+		{
+			std::ifstream file(path, std::ios::binary);
+			std::vector<char> data;
+			char character;
+			size_t space = (FindMemory() && (start < _size))? (_size - start): 0;
+			while ((data.size() < space) && file.get(character))
+			{
+				data.push_back(character);
+			}
+			for (size_t i = 0; i < data.size(); ++i)
+			{
+				WriteByte(start + (unsigned int)i, (unsigned char)data[i]);
+			}
+			_message = data.empty()? ("Could not read " + path): ("Loaded " + std::to_string(data.size()) + " bytes");
+		});
+	}
+
 	void DrawMenu()
 	{
 		if (!ImGui::BeginPopupContextWindow("Menu"))
@@ -364,6 +421,19 @@ private:
 				_memory->LockMemoryBlock(firstEntry, (end / entrySize) - firstEntry + 1, !locked);
 			}
 		}
+		ImGui::Separator();
+		if (ImGui::MenuItem("Save Selection to File...", nullptr, false, end > start))
+		{
+			SaveToFile(start, end);
+		}
+		if (ImGui::MenuItem("Save Everything to File..."))
+		{
+			SaveToFile(0, _size - 1);
+		}
+		if (ImGui::MenuItem(("Load File at " + ToHex(start, 1) + "...").c_str()))
+		{
+			LoadFromFile(start);
+		}
 		if ((_processor != nullptr) && ImGui::MenuItem("Show Code"))
 		{
 			_debugger.ShowDisassembly(_deviceName, start);
@@ -394,6 +464,7 @@ private:
 	unsigned int _visibleStart = 0;
 	std::vector<Byte> _visibleBytes;
 	unsigned char _fillValue = 0;
+	std::string _message;
 };
 
 //----------------------------------------------------------------------------------------------------------------------
