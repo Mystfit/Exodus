@@ -276,13 +276,20 @@ without a gap. Loading and unloading the core 20 times stopped every thread, and
 loaded a state, reset it, saved the backup RAM and unloaded it. The address sanitizer only finds the first problem below. A frame takes 6 to 7ms, or
 11ms with direct color DMA.
 
-**Found, and not changed**, as these were there before and changing the devices needs the owner's agreement:
+**Found while testing this, and fixed** in `fix-vdp-width-change`:
 
-- When the width changes from 320 to 256, or the console is reset while it's 320, the VDP reads past the end of `InternalOperationsH32` and
-  `VramOperationsH32InactiveLine`. The change happens in horizontal blanking at position 358, but the 256 pixel table only has 342 entries. It then does
-  whatever the data after the table says, for the rest of that line. It hasn't caused a crash.
-- The VDP never clears its picture buffers. It doesn't draw all of the very first picture, so one line can show what was in memory before.
-- The console uses a clock of 53.634165MHz for NTSC. The real one is 53.693175MHz, so games run 0.11% slow.
+- When the width changed from 320 to 256, or the console was reset while it was 320, the VDP read past the end of `InternalOperationsH32` and
+  `VramOperationsH32InactiveLine`. The change happens in horizontal blanking at position 358, but the 256 pixel table only has 342 entries.
+- The VDP never cleared its picture buffers. It doesn't draw all of the very first picture, so one line could show what was in memory before.
+- Each change from 320 to 256 left the drawing about 100 pixels out of step with the rest of the VDP. This is **a separate commit, because it hasn't
+  been compared with a real console**. It makes both parts continue from the same position, but we don't know which position the real VDP continues from.
+  It also changes the timing of the change from 256 to 320, which most games do when they start. To undo it, revert its merge and the commit after that,
+  which updates `Tests/FrameChecksums.txt`.
+
+**Found, and not changed**:
+
+- The console uses a clock of 53.634165MHz for NTSC. The real one is 53.693175MHz, so games run 0.11% slow. This is for stage 7.
+- [ ] Test on a real console what happens to the line when the width changes, and which position the VDP continues from.
 
 ### Step 3: the debugger in that core
 

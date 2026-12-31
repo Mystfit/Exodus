@@ -494,11 +494,6 @@ static void CompareWithPlugins(Core& core, EmulatorHost& host, const std::string
 		coreTime += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTime).count();
 		CHECK(host.RunFrame());
 		picture.Update(host.GetVDP(), false, false, pal, changed);
-		if (i == 0)
-		{
-			// The console starts partway through this picture. The VDP doesn't draw all of it, so it has some of what was in memory before.
-			continue;
-		}
 		bool same = ((unsigned int)picture.GetWidth() == frontend.width) && ((unsigned int)picture.GetHeight() == frontend.height);
 		for (size_t j = 0; same && (j < frontend.pixels.size()); ++j)
 		{
@@ -507,7 +502,7 @@ static void CompareWithPlugins(Core& core, EmulatorHost& host, const std::string
 		}
 		wrongCount += same? 0: 1;
 	}
-	printf("%s: %u of %u pictures are different, %.1f ms a frame\n", std::filesystem::path(path).filename().c_str(), wrongCount, frameCount - 1, coreTime / frameCount);
+	printf("%s: %u of %u pictures are different, %.1f ms a frame\n", std::filesystem::path(path).filename().c_str(), wrongCount, frameCount, coreTime / frameCount);
 	CHECK(wrongCount == 0);
 	core.unloadGame();
 }

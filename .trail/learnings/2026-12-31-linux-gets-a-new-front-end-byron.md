@@ -3,7 +3,7 @@ title: Linux gets a new front end on SDL3 and Dear ImGui instead of another set 
 author: Byron
 date: 2026-12-31
 branch: linux-support
-cost: { minutes: 213, tokens: 1918044 }
+cost: { minutes: 260, tokens: 2116657 }
 id: l-fbb20427
 scope: repo
 status: active
@@ -55,6 +55,10 @@ In the code: `Platform/Debugger/IDebuggerPlatform.h`, `Platform/SDL/DebuggerPlat
 - The core promises only basic save states, because a few pixels are in different places after loading one, so rewind and netplay would go wrong.
 
 In the code: `Platform/Libretro/Core.cpp`, `Platform/Libretro/AudioMixer.cpp`, `EmulatorHost::TurnOn` in `Platform/Common/EmulatorHost.cpp`, `System::SaveStateToStream` in `System/System.cpp`.
+- Keep the fix for the drawing drifting out of step after a width change in its own commit and merge, because we don't know that the real console doesn't behave differently. The user asked for this. It can then be reverted without losing the fixes for memory errors.
+- Move both halves of the VDP to the horizontal blanking point of the new width, because the old position doesn't exist in the narrower mode and each half handled that differently.
+
+In the code: `_hcounter` in `AdvanceProcessorState` (`Devices/315-5313/S315-5313_General.cpp`), `_renderDigitalHCounterPos` in `AdvanceRenderProcess` (`Devices/315-5313/S315-5313_Rendering.cpp`) and `hcounterCurrent` in `AdvanceHVCounterSession` (`Devices/315-5313/S315-5313_Timing.cpp`) must change together. Reverting it also needs the old `Platform/Linux/Tests/FrameChecksums.txt`.
 
 ## Tried and ruled out
 - Libretro as the only front end: it has no way to show the debugger.
@@ -71,6 +75,7 @@ In the code: `Platform/Libretro/Core.cpp`, `Platform/Libretro/AudioMixer.cpp`, `
 - Drawing the windows without a graphics card: three windows took 18ms a frame at 1280x720, which is longer than a frame, so the core needs OpenGL.
 - Relative paths for files in memory: the system adds the folder of the module which uses them, so a ROM couldn't be found.
 - Comparing whole pictures after loading a state, or the very first picture: neither is repeatable, because of the VDP and not the core. Compare RAM, or skip the first picture.
+- Only checking the table bounds: it stops the memory errors, but the drawing still moves about 100 pixels further out of step with each change from 320 to 256, because the two counters still disagree.
 
 ## Watch out
 - `YM2612` and `SN76489` open their audio stream in the constructor, before the system interface is set. The host's output has to be connected in `BuildDevice`.
@@ -87,3 +92,4 @@ In the code: `Platform/Libretro/Core.cpp`, `Platform/Libretro/AudioMixer.cpp`, `
 - `IDebuggerPlatform::Update` must run after `Debugger::UpdateDevices`, because the functions for chosen files look up devices, and the old pointers aren't valid after a ROM changes.
 - To compare two builds of the application, set `RunWhenOpened` to 0 and use Shift+F3. Pausing a running game stops in a different place each time.
 - The VDP reads past the end of its tables when the width changes from 320 to 256, or on a reset. The address sanitizer reports it for any ROM which does that, so use `halt_on_error=0` to check the rest.
+- `SetOutputRenderSyncMessages(true)` makes the VDP report when its two halves disagree. Use it after any change to the counters, because the test ROMs only change width once and don't show the drift.
