@@ -59,7 +59,7 @@ void DebuggerWindow::DrawWindow()
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-bool DebuggerWindow::HandleKeyDown(const SDL_KeyboardEvent&)
+bool DebuggerWindow::HandleKeyDown(ImGuiKeyChord)
 {
 	return false;
 }
@@ -67,8 +67,8 @@ bool DebuggerWindow::HandleKeyDown(const SDL_KeyboardEvent&)
 //----------------------------------------------------------------------------------------------------------------------
 // Setup
 //----------------------------------------------------------------------------------------------------------------------
-Debugger::Debugger(EmulatorHost& host, SDL_Window* window, SDL_Renderer* renderer, VideoOutput& video)
-:_host(host), _window(window), _renderer(renderer), _video(video)
+Debugger::Debugger(EmulatorHost& host, IDebuggerPlatform& platform, const PictureView& pictureView)
+:_host(host), _platform(platform), _pictureView(pictureView)
 {
 	UpdateDevices();
 	AddVideoWindows(*this);
@@ -323,7 +323,7 @@ void Debugger::ChooseLayout(bool save)
 		std::string path = save? AddExtension(chosenPath, ".ini"): chosenPath;
 		if (!(save? SaveLayout(path): LoadLayout(path)))
 		{
-			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, save? "Could not save the layout": "This isn't a layout", path.c_str(), _window);
+			_platform.ShowError(save? "Could not save the layout": "This isn't a layout", path);
 		}
 	});
 }
@@ -332,24 +332,7 @@ void Debugger::ChooseLayout(bool save)
 void Debugger::DrawWindows()
 {
 	UpdateDevices();
-
-	// Use any files which have been chosen since the last frame
-	std::vector<std::unique_ptr<FileRequest>> chosenFiles;
-	{
-		std::unique_lock<std::mutex> lock(_fileMutex);
-		chosenFiles.swap(_chosenFiles);
-	}
-	for (const std::unique_ptr<FileRequest>& request : chosenFiles)
-	{
-		if (!request->path.empty())
-		{
-			request->chosen(request->path);
-		}
-		else
-		{
-			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Could not show the file window", request->errorMessage.c_str(), _window);
-		}
-	}
+	_platform.Update();
 
 	// The picture is drawn in the middle, wherever there are no windows
 	_dockSpaceID = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
@@ -413,11 +396,11 @@ void Debugger::ShowStandardLayout()
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-bool Debugger::HandleKeyDown(const SDL_KeyboardEvent& key)
+bool Debugger::HandleKeyDown(ImGuiKeyChord keyChord)
 {
 	for (const std::unique_ptr<DebuggerWindow>& window : _windows)
 	{
-		if (window->isFocused && window->HandleKeyDown(key))
+		if (window->isFocused && window->HandleKeyDown(keyChord))
 		{
 			return true;
 		}
@@ -463,52 +446,19 @@ void Debugger::ShowVideoMemory(unsigned int address)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void SDLCALL Debugger::FileChosen(void* requestPointer, const char* const* files, int)
-{
-	// This may be called from another thread
-	std::unique_ptr<FileRequest> request((FileRequest*)requestPointer);
-	if ((files == nullptr) || (*files != nullptr))
-	{
-		request->path = (files != nullptr)? *files: "";
-		request->errorMessage = (files != nullptr)? "": SDL_GetError();
-		Debugger* debugger = request->debugger;
-		std::unique_lock<std::mutex> lock(debugger->_fileMutex);
-		debugger->_chosenFiles.push_back(std::move(request));
-	}
-}
-
-//----------------------------------------------------------------------------------------------------------------------
 std::string Debugger::AddExtension(const std::string& path, const char* extension)
 {
 	return (path.find('.', path.find_last_of('/') + 1) == std::string::npos)? (path + extension): path;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void Debugger::ChooseFolder(const std::string& currentPath, const std::function<void(const std::string&)>& chosen)
+void Debugger::ChooseFolder(const std::string& currentPath, const FileCallback& chosen)
 {
-	FileRequest* request = new FileRequest();
-	request->debugger = this;
-	request->chosen = chosen;
-	SDL_ShowOpenFolderDialog(FileChosen, request, _window, currentPath.empty()? nullptr: currentPath.c_str(), false);
+	_platform.ChooseFolder(currentPath, chosen);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void Debugger::ChooseFile(bool save, const std::vector<FileFilter>& filters, const std::string& currentPath, const std::function<void(const std::string&)>& chosen)
+void Debugger::ChooseFile(bool save, const std::vector<FileFilter>& filters, const std::string& currentPath, const FileCallback& chosen)
 {
-	FileRequest* request = new FileRequest();
-	request->debugger = this;
-	request->chosen = chosen;
-	for (const FileFilter& filter : filters)
-	{
-		request->filters.push_back({filter.name, filter.pattern});
-	}
-	const char* path = currentPath.empty()? nullptr: currentPath.c_str();
-	if (save)
-	{
-		SDL_ShowSaveFileDialog(FileChosen, request, _window, request->filters.data(), (int)request->filters.size(), path);
-	}
-	else
-	{
-		SDL_ShowOpenFileDialog(FileChosen, request, _window, request->filters.data(), (int)request->filters.size(), path, false);
-	}
+	_platform.ChooseFile(save, filters, currentPath, chosen);
 }

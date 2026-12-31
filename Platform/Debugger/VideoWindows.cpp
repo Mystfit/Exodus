@@ -258,7 +258,7 @@ protected:
 		{
 			int x;
 			int y;
-			if (_view.Draw(_debugger.GetRenderer(), ZoomLevels[_zoom], x, y))
+			if (_view.Draw(_debugger.GetPlatform(), ZoomLevels[_zoom], x, y))
 			{
 				unsigned int tile = (((unsigned int)y / height) * columnCount) + ((unsigned int)x / 8);
 				unsigned int address = tile * height * 4;
@@ -446,7 +446,7 @@ private:
 		ImVec2 start = ImGui::GetCursorPos();
 		int mouseX;
 		int mouseY;
-		_view.Draw(_debugger.GetRenderer(), std::max(std::floor(previewSize / (float)std::max(width, height)), 1.0f), mouseX, mouseY);
+		_view.Draw(_debugger.GetPlatform(), std::max(std::floor(previewSize / (float)std::max(width, height)), 1.0f), mouseX, mouseY);
 		ImGui::SetCursorPos(ImVec2(start.x + previewSize + ImGui::GetStyle().ItemSpacing.x, start.y));
 
 		ImGui::BeginGroup();
@@ -699,7 +699,7 @@ private:
 		{
 			int x;
 			int y;
-			if (_view.Draw(_debugger.GetRenderer(), ZoomLevels[_zoom], x, y))
+			if (_view.Draw(_debugger.GetPlatform(), ZoomLevels[_zoom], x, y))
 			{
 				unsigned int cellX = (unsigned int)x / 8;
 				unsigned int cellY = (unsigned int)y / state.cellHeight;
@@ -756,7 +756,7 @@ private:
 		{
 			int x;
 			int y;
-			bool hovered = _view.Draw(_debugger.GetRenderer(), ZoomLevels[_zoom], x, y);
+			bool hovered = _view.Draw(_debugger.GetPlatform(), ZoomLevels[_zoom], x, y);
 			const Sprite* hoveredSprite = nullptr;
 			for (const Sprite& sprite : sprites)
 			{
@@ -961,9 +961,9 @@ protected:
 		}
 
 		// This is copied each time, so don't do it for every frame
-		Uint64 time = SDL_GetTicks();
+		double time = ImGui::GetTime();
 		unsigned int token = vdp.GetPortMonitorLogLastModifiedToken();
-		if ((_updateTime == 0) || ((token != _token) && ((time - _updateTime) > 100)))
+		if ((_updateTime == 0) || ((token != _token) && ((time - _updateTime) > LogUpdateInterval)))
 		{
 			std::list<IS315_5313::PortMonitorEntry> entries = vdp.GetPortMonitorLog();
 			_entries.assign(entries.begin(), entries.end());
@@ -1006,7 +1006,7 @@ protected:
 private:
 	std::vector<IS315_5313::PortMonitorEntry> _entries;
 	unsigned int _token = 0;
-	Uint64 _updateTime = 0;
+	double _updateTime = 0;
 };
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -1038,7 +1038,7 @@ protected:
 		// Clicking on the picture keeps showing the same place
 		unsigned int line;
 		unsigned int pixel;
-		if (!ImGui::GetIO().WantCaptureMouse && _debugger.GetVideo().GetPixelAt(ImGui::GetMousePos(), line, pixel))
+		if (!ImGui::GetIO().WantCaptureMouse && _debugger.GetPictureView().GetPixelAt(ImGui::GetMousePos(), line, pixel))
 		{
 			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 			{
@@ -1068,8 +1068,8 @@ protected:
 		}
 		if (_fixed)
 		{
-			ImVec2 start = _debugger.GetVideo().GetPosition(_line, (float)_pixel);
-			ImVec2 end = _debugger.GetVideo().GetPosition(_line + 1, (float)(_pixel + 1));
+			ImVec2 start = _debugger.GetPictureView().GetPosition(_line, (float)_pixel);
+			ImVec2 end = _debugger.GetPictureView().GetPosition(_line + 1, (float)(_pixel + 1));
 			ImGui::GetBackgroundDrawList()->AddRect(ImVec2(start.x - 2, start.y - 2), ImVec2(end.x + 2, end.y + 2), IM_COL32(255, 255, 0, 255));
 		}
 

@@ -81,7 +81,8 @@ foreach(device SN76489 YM2612)
 endforeach()
 
 # Loads the plugins, the console and ROMs. Each program uses this.
-add_library(EmulatorHost STATIC "${EXODUS_DIR}/Platform/Common/EmulatorHost.cpp" "${EXODUS_DIR}/Exodus/DeviceInfo.cpp" "${EXODUS_DIR}/Exodus/SystemInfo.cpp")
+file(GLOB commonSources CONFIGURE_DEPENDS "${EXODUS_DIR}/Platform/Common/*.cpp")
+add_library(EmulatorHost STATIC ${commonSources} "${EXODUS_DIR}/Exodus/DeviceInfo.cpp" "${EXODUS_DIR}/Exodus/SystemInfo.cpp")
 target_link_libraries(EmulatorHost PUBLIC SystemInterface Processor HierarchicalStorage ThreadLib Stream ZIP ${CMAKE_DL_LIBS})
 get_property(EXODUS_PLUGINS GLOBAL PROPERTY EXODUS_PLUGINS)
 file(GLOB modules CONFIGURE_DEPENDS "${EXODUS_DIR}/Data/Modules/*.xml")
@@ -110,12 +111,15 @@ if(EXODUS_BUILD_SDL)
 	FetchContent_Declare(imgui URL "https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b-docking.tar.gz"
 		URL_HASH SHA256=90ded916bd57db2e0e171b6b098940a47c6f5042725dcdc67fb19940ca8bfdcc)
 	FetchContent_MakeAvailable(imgui)
-	add_library(ImGui STATIC "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp" "${imgui_SOURCE_DIR}/imgui_tables.cpp" "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
-		"${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
+	add_library(ImGui STATIC "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp" "${imgui_SOURCE_DIR}/imgui_tables.cpp" "${imgui_SOURCE_DIR}/imgui_widgets.cpp")
 	target_include_directories(ImGui SYSTEM PUBLIC "${imgui_SOURCE_DIR}")
-	target_link_libraries(ImGui PUBLIC SDL3::SDL3)
+
+	# The debugger windows don't use SDL, so that other programs can show them too
+	file(GLOB debuggerSources CONFIGURE_DEPENDS "${EXODUS_DIR}/Platform/Debugger/*.cpp")
+	add_library(DebuggerWindows STATIC ${debuggerSources})
+	target_link_libraries(DebuggerWindows PUBLIC EmulatorHost ImGui)
 
 	file(GLOB sources CONFIGURE_DEPENDS "${EXODUS_DIR}/Platform/SDL/*.cpp")
-	exodus_program(exodus ${sources})
-	target_link_libraries(exodus PRIVATE ImGui)
+	exodus_program(exodus ${sources} "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
+	target_link_libraries(exodus PRIVATE DebuggerWindows SDL3::SDL3)
 endif()

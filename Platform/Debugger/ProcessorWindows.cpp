@@ -113,7 +113,7 @@ public:
 		_addressRequested = true;
 	}
 
-	virtual bool HandleKeyDown(const SDL_KeyboardEvent& key)
+	virtual bool HandleKeyDown(ImGuiKeyChord keyChord)
 	{
 		IProcessor* processor = _debugger.GetProcessor(_processorName);
 		if ((processor == nullptr) || !_debugger.GetHost().IsROMLoaded())
@@ -121,25 +121,26 @@ public:
 			return false;
 		}
 		EmulatorHost& host = _debugger.GetHost();
-		bool control = ((key.mod & SDL_KMOD_CTRL) != 0);
-		bool shift = ((key.mod & SDL_KMOD_SHIFT) != 0);
-		if (key.key == SDLK_F9)
+		ImGuiKey key = (ImGuiKey)(keyChord & ~ImGuiMod_Mask_);
+		bool control = ((keyChord & ImGuiMod_Ctrl) != 0);
+		bool shift = ((keyChord & ImGuiMod_Shift) != 0);
+		if (key == ImGuiKey_F9)
 		{
 			ToggleBreakpoint(*processor, _selectedAddress);
 			return true;
 		}
-		if ((key.key == SDLK_F10) && control)
+		if ((key == ImGuiKey_F10) && control)
 		{
 			host.RunTo(*processor, _selectedAddress);
 			return true;
 		}
-		if (key.key == SDLK_F10)
+		if (key == ImGuiKey_F10)
 		{
 			host.StepOver(*processor);
 			_showCurrent = true;
 			return true;
 		}
-		if (key.key == SDLK_F11)
+		if (key == ImGuiKey_F11)
 		{
 			if (shift)
 			{
@@ -950,9 +951,9 @@ protected:
 		}
 
 		// This is copied each time, so don't do it for every frame
-		Uint64 time = SDL_GetTicks();
+		double time = ImGui::GetTime();
 		unsigned int token = processor.GetTraceLogLastModifiedToken();
-		if (((token != _token) && ((time - _updateTime) > 100)) || (_updateTime == 0))
+		if (((token != _token) && ((time - _updateTime) > LogUpdateInterval)) || (_updateTime == 0))
 		{
 			_entries = processor.GetTraceLog();
 			_token = token;
@@ -1005,7 +1006,7 @@ protected:
 private:
 	std::vector<IProcessor::TraceLogEntry> _entries;
 	unsigned int _token = 0;
-	Uint64 _updateTime = 0;
+	double _updateTime = 0;
 	bool _updated = false;
 };
 

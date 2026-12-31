@@ -5,6 +5,9 @@
 #include <fstream>
 #include <stdlib.h>
 
+// How long a byte is highlighted for after it changes, in seconds
+static const double ChangedDuration = 0.7;
+
 //----------------------------------------------------------------------------------------------------------------------
 class MemoryWindow :public AddressWindow
 {
@@ -100,7 +103,7 @@ private:
 	// Reads the rows which can be seen, and remembers when each byte last changed
 	void ReadVisibleBytes(unsigned int start, unsigned int count)
 	{
-		Uint64 time = SDL_GetTicks();
+		double time = ImGui::GetTime();
 		std::vector<Byte> bytes(count);
 		for (unsigned int i = 0; i < count; ++i)
 		{
@@ -137,7 +140,7 @@ private:
 		bool readBytes = false;
 		unsigned int selectionStart = std::min(_selectionStart, _selectionEnd);
 		unsigned int selectionEnd = std::max(_selectionStart, _selectionEnd);
-		Uint64 time = SDL_GetTicks();
+		double time = ImGui::GetTime();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 		ImGuiListClipper clipper;
 		clipper.Begin(rowCount, rowHeight);
@@ -179,7 +182,7 @@ private:
 
 					// Bytes which have just changed are shown for a moment
 					ImU32 color = ImGui::GetColorU32((byte.value == 0)? ImGuiCol_TextDisabled: ImGuiCol_Text);
-					if ((byte.changeTime != 0) && ((time - byte.changeTime) < 700))
+					if ((byte.changeTime != 0) && ((time - byte.changeTime) < ChangedDuration))
 					{
 						color = ChangedColor;
 					}
@@ -445,7 +448,7 @@ private:
 	struct Byte
 	{
 		unsigned char value = 0;
-		Uint64 changeTime = 0;
+		double changeTime = 0;
 	};
 
 private:

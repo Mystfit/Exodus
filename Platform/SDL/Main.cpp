@@ -1,9 +1,10 @@
 // Exodus, using SDL for video, audio and input, and Dear ImGui for the user interface. See Platform/Linux/Readme.md.
 #include "../Common/EmulatorHost.h"
+#include "../Common/Settings.h"
+#include "../Debugger/Debugger.h"
 #include "AudioOutput.h"
-#include "Debugger.h"
+#include "DebuggerPlatform.h"
 #include "Input.h"
-#include "Settings.h"
 #include "StateSlots.h"
 #include "VideoOutput.h"
 #include "DataConversion/DataConversion.pkg"
@@ -75,6 +76,7 @@ private:
 	std::unique_ptr<Settings> _settings;
 	std::unique_ptr<EmulatorHost> _host;
 	std::unique_ptr<VideoOutput> _video;
+	std::unique_ptr<DebuggerPlatform> _debuggerPlatform;
 	std::unique_ptr<Debugger> _debugger;
 	Input _input;
 	std::vector<std::string> _recentROMs;
@@ -218,7 +220,8 @@ bool Application::Start()
 	{
 		ShowMessage(_host->GetErrorMessage());
 	}
-	_debugger.reset(new Debugger(*_host, _window, _renderer, *_video));
+	_debuggerPlatform.reset(new DebuggerPlatform(_window, _renderer));
+	_debugger.reset(new Debugger(*_host, *_debuggerPlatform, _video->GetView()));
 	_debugger->LoadSettings(*_settings);
 	return true;
 }
@@ -331,6 +334,19 @@ int Application::Run(int argc, char** argv)
 //----------------------------------------------------------------------------------------------------------------------
 // Events
 //----------------------------------------------------------------------------------------------------------------------
+// ImGui's own conversion, which its header doesn't declare
+ImGuiKey ImGui_ImplSDL3_KeyEventToImGuiKey(SDL_Keycode keycode, SDL_Scancode scancode);
+
+static ImGuiKeyChord GetKeyChord(const SDL_KeyboardEvent& key)
+{
+	ImGuiKeyChord result = ImGui_ImplSDL3_KeyEventToImGuiKey(key.key, key.scancode);
+	result |= ((key.mod & SDL_KMOD_CTRL) != 0)? ImGuiMod_Ctrl: 0;
+	result |= ((key.mod & SDL_KMOD_SHIFT) != 0)? ImGuiMod_Shift: 0;
+	result |= ((key.mod & SDL_KMOD_ALT) != 0)? ImGuiMod_Alt: 0;
+	return result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 void Application::HandleEvent(const SDL_Event& event)
 {
 	if (_input.HandleEvent(event))
@@ -358,7 +374,7 @@ void Application::HandleEvent(const SDL_Event& event)
 			ShowMessage("Could not show the file window: " + *path);
 		}
 	}
-	else if ((event.type == SDL_EVENT_KEY_DOWN) && _debugger->HandleKeyDown(event.key))
+	else if ((event.type == SDL_EVENT_KEY_DOWN) && _debugger->HandleKeyDown(GetKeyChord(event.key)))
 	{
 		// This was for a debugger window
 	}
@@ -858,7 +874,7 @@ void Application::DrawFrame()
 	}
 	if (_host->IsROMLoaded())
 	{
-		_video->DrawOverlays(*ImGui::GetBackgroundDrawList(), _host->GetVDP());
+		_video->GetView().DrawOverlays(*ImGui::GetBackgroundDrawList(), _host->GetVDP());
 	}
 	ImGui::Render();
 	SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);

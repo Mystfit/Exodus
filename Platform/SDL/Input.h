@@ -2,7 +2,7 @@
 #ifndef __INPUT_H__
 #define __INPUT_H__
 #include "../Common/EmulatorHost.h"
-#include "Settings.h"
+#include "../Common/Settings.h"
 #include <SDL3/SDL.h>
 #include <string>
 #include <vector>

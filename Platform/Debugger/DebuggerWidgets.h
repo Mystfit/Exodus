@@ -2,7 +2,7 @@
 #ifndef __DEBUGGERWIDGETS_H__
 #define __DEBUGGERWIDGETS_H__
 #include "GenericAccess/GenericAccess.pkg"
-#include <SDL3/SDL.h>
+#include "IDebuggerPlatform.h"
 #include "imgui.h"
 #include <string>
 #include <vector>
@@ -15,6 +15,9 @@ static const ImU32 CurrentMarkerColor = IM_COL32(255, 220, 80, 255);
 static const ImU32 SelectedRowColor = IM_COL32(60, 100, 170, 140);
 static const ImU32 BreakpointColor = IM_COL32(220, 60, 60, 255);
 static const ImU32 BreakpointRowColor = IM_COL32(150, 40, 40, 110);
+
+// How often a window copies a log which is changing, in seconds
+static const double LogUpdateInterval = 0.1;
 
 std::string ToHex(unsigned int value, unsigned int digits);
 
@@ -49,11 +52,15 @@ public:
 	void Fill(ImU32 color);
 
 	// Draws the picture. Returns true if the mouse is over it, with the pixel it's over.
-	bool Draw(SDL_Renderer* renderer, float zoom, int& mouseX, int& mouseY);
+	bool Draw(IDebuggerPlatform& platform, float zoom, int& mouseX, int& mouseY);
 	void DrawOutline(int x, int y, int width, int height, ImU32 color) const;
 
 private:
-	SDL_Texture* _texture = nullptr;
+	void DestroyTexture();
+
+private:
+	IDebuggerPlatform* _platform = nullptr;
+	ImTextureID _texture = ImTextureID_Invalid;
 	int _width = 0;
 	int _height = 0;
 	int _textureWidth = 0;

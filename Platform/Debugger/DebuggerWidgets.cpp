@@ -235,7 +235,17 @@ void DrawGenericData(IGenericAccess& device, unsigned int dataID, const IGeneric
 //----------------------------------------------------------------------------------------------------------------------
 PixelView::~PixelView()
 {
-	SDL_DestroyTexture(_texture);
+	DestroyTexture();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void PixelView::DestroyTexture()
+{
+	if (_texture != ImTextureID_Invalid)
+	{
+		_platform->DestroyTexture(_texture);
+		_texture = ImTextureID_Invalid;
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -253,37 +263,27 @@ void PixelView::Fill(ImU32 color)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-bool PixelView::Draw(SDL_Renderer* renderer, float zoom, int& mouseX, int& mouseY)
+bool PixelView::Draw(IDebuggerPlatform& platform, float zoom, int& mouseX, int& mouseY)
 {
-	if ((_texture == nullptr) || (_textureWidth < _width) || (_textureHeight < _height))
+	if ((_texture == ImTextureID_Invalid) || (_textureWidth < _width) || (_textureHeight < _height))
 	{
-		SDL_DestroyTexture(_texture);
+		DestroyTexture();
+		_platform = &platform;
 		_textureWidth = std::max(_width, _textureWidth);
 		_textureHeight = std::max(_height, _textureHeight);
-		_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, _textureWidth, _textureHeight);
-		SDL_SetTextureScaleMode(_texture, SDL_SCALEMODE_NEAREST);
+		_texture = platform.CreateTexture(_textureWidth, _textureHeight);
 	}
 	_zoom = zoom;
 	_position = ImGui::GetCursorScreenPos();
 	ImVec2 size((float)_width * zoom, (float)_height * zoom);
 	ImGui::Dummy(size);
-	if ((_texture == nullptr) || _pixels.empty() || !ImGui::IsItemVisible())
+	if ((_texture == ImTextureID_Invalid) || _pixels.empty() || !ImGui::IsItemVisible())
 	{
 		return false;
 	}
-	SDL_Rect area = {0, 0, _width, _height};
-	void* target;
-	int pitch;
-	if (SDL_LockTexture(_texture, &area, &target, &pitch))
-	{
-		for (int y = 0; y < _height; ++y)
-		{
-			memcpy((char*)target + (y * pitch), &_pixels[(size_t)y * (size_t)_width], (size_t)_width * 4);
-		}
-		SDL_UnlockTexture(_texture);
-	}
+	platform.UpdateTexture(_texture, _width, _height, _pixels.data());
 	ImVec2 end(_position.x + size.x, _position.y + size.y);
-	ImGui::GetWindowDrawList()->AddImage((ImTextureID)(intptr_t)_texture, _position, end, ImVec2(0, 0), ImVec2((float)_width / (float)_textureWidth, (float)_height / (float)_textureHeight));
+	ImGui::GetWindowDrawList()->AddImage(_texture, _position, end, ImVec2(0, 0), ImVec2((float)_width / (float)_textureWidth, (float)_height / (float)_textureHeight));
 
 	ImVec2 mouse = ImGui::GetMousePos();
 	mouseX = -1;

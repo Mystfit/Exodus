@@ -4,13 +4,11 @@
 #define __DEBUGGER_H__
 #include "../Common/EmulatorHost.h"
 #include "Memory/IMemory.h"
-#include "Settings.h"
-#include "VideoOutput.h"
-#include <SDL3/SDL.h>
+#include "../Common/Settings.h"
+#include "IDebuggerPlatform.h"
+#include "PictureView.h"
 #include "imgui.h"
-#include <functional>
 #include <memory>
-#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -29,7 +27,7 @@ public:
 	void DrawWindow();
 
 	// Returns true if the window used the key
-	virtual bool HandleKeyDown(const SDL_KeyboardEvent& key);
+	virtual bool HandleKeyDown(ImGuiKeyChord keyChord);
 	virtual bool UsesKeyboard() const { return false; }
 
 public:
@@ -54,10 +52,12 @@ private:
 class Debugger
 {
 public:
-	struct FileFilter { const char* name; const char* pattern; };
+	typedef IDebuggerPlatform::FileFilter FileFilter;
+	typedef IDebuggerPlatform::FileCallback FileCallback;
 
 public:
-	Debugger(EmulatorHost& host, SDL_Window* window, SDL_Renderer* renderer, VideoOutput& video);
+	// The view is where the program draws the picture from the console
+	Debugger(EmulatorHost& host, IDebuggerPlatform& platform, const PictureView& pictureView);
 	void LoadSettings(const Settings& settings);
 	void SaveSettings(Settings& settings) const;
 
@@ -70,14 +70,14 @@ public:
 	// keys which would otherwise go to the game.
 	void DrawMenu();
 	void DrawWindows();
-	bool HandleKeyDown(const SDL_KeyboardEvent& key);
+	bool HandleKeyDown(ImGuiKeyChord keyChord);
 	bool UsesKeyboard() const;
 	ImGuiID GetDockSpaceID() const { return _dockSpaceID; }
 
 	// Access to the console. The pointers are only valid until the next frame. If something isn't there, these return null.
 	EmulatorHost& GetHost() { return _host; }
-	VideoOutput& GetVideo() { return _video; }
-	SDL_Renderer* GetRenderer() { return _renderer; }
+	IDebuggerPlatform& GetPlatform() { return _platform; }
+	const PictureView& GetPictureView() const { return _pictureView; }
 	IDevice* GetDevice(const std::string& name) const;
 	IProcessor* GetProcessor(const std::string& name) const { return dynamic_cast<IProcessor*>(GetDevice(name)); }
 	template<class T> T* FindDevice() const
@@ -98,8 +98,8 @@ public:
 	void ShowDisassembly(const std::string& processorName, unsigned int address);
 	void ShowProcessorMemory(const std::string& processorName, unsigned int address);
 	void ShowVideoMemory(unsigned int address);
-	void ChooseFolder(const std::string& currentPath, const std::function<void(const std::string&)>& chosen);
-	void ChooseFile(bool save, const std::vector<FileFilter>& filters, const std::string& currentPath, const std::function<void(const std::string&)>& chosen);
+	void ChooseFolder(const std::string& currentPath, const FileCallback& chosen);
+	void ChooseFile(bool save, const std::vector<FileFilter>& filters, const std::string& currentPath, const FileCallback& chosen);
 	void ChooseLayout(bool save);
 	void AddWindow(DebuggerWindow* window);
 
@@ -111,29 +111,15 @@ private:
 	void OpenWindows(const std::vector<std::string>& titles);
 	void ShowStandardLayout();
 	DebuggerWindow* FindWindow(const std::string& title) const;
-	static void SDLCALL FileChosen(void* request, const char* const* files, int filter);
-
-private:
-	struct FileRequest
-	{
-		Debugger* debugger;
-		std::vector<SDL_DialogFileFilter> filters;
-		std::function<void(const std::string&)> chosen;
-		std::string path;
-		std::string errorMessage;
-	};
 
 private:
 	EmulatorHost& _host;
-	SDL_Window* _window;
-	SDL_Renderer* _renderer;
-	VideoOutput& _video;
+	IDebuggerPlatform& _platform;
+	const PictureView& _pictureView;
 	std::vector<IDevice*> _devices;
 	std::set<std::string> _knownDeviceNames;
 	std::vector<std::unique_ptr<DebuggerWindow>> _windows;
 	std::vector<std::string> _openTitles;
-	std::mutex _fileMutex;
-	std::vector<std::unique_ptr<FileRequest>> _chosenFiles;
 	ImGuiID _dockSpaceID = 0;
 	bool _standardLayoutRequested = false;
 	std::string _loadedLayout;
