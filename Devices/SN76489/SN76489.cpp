@@ -435,10 +435,14 @@ void SN76489::RenderThread()
 			{
 				_renderThreadUpdate.wait(lock);
 			}
-
-			// If the render thread has been suspended, flag that we need to exit this
-			// render loop.
-			done = !_renderThreadActive;
+			else
+			{
+				// Since the render thread has been suspended, flag that we need to exit
+				// this render loop. Note that we only do this when there are no timeslices
+				// left. If we were instructed to stop before we had a chance to process the
+				// last ones, they'd be lost, and we'd be behind from then on.
+				done = true;
+			}
 
 			// Begin the loop again
 			continue;

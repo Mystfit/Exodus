@@ -541,10 +541,17 @@ void S315_5313::BeginExecution()
 	std::thread renderThread(std::bind(std::mem_fn(&S315_5313::RenderThread), this));
 	renderThread.detach();
 
-	// Start the DMA worker thread
+	// Start the DMA worker thread, and wait for it to pause. ExecuteTimeslice needs to know
+	// it's paused in order to resume a DMA operation which was in progress when we stopped.
+	std::unique_lock<std::mutex> workerLock(_workerThreadMutex);
 	_workerThreadActive = true;
+	_workerThreadPaused = false;
 	std::thread workerThread(std::bind(std::mem_fn(&S315_5313::DMAWorkerThread), this));
 	workerThread.detach();
+	while (!_workerThreadPaused)
+	{
+		_workerThreadIdle.wait(workerLock);
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -1490,6 +1497,16 @@ void S315_5313::DMAWorkerThread()
 
 	//##DEBUG##
 	//std::wcout << L"DMAWorkerThread running\n";
+
+	// Wait for the first timeslice, even if we already have the bus. If execution stopped
+	// during a DMA operation, the current timeslice settings still describe the last timeslice,
+	// which has already been completed. Continuing the operation now would advance the VDP by
+	// that length of time again, and leave it ahead of the render thread.
+	_workerThreadPaused = true;
+	GetDeviceContext()->SetTransientExecutionActive(false);
+	_workerThreadIdle.notify_all();
+	_workerThreadUpdate.wait(lock);
+	GetDeviceContext()->SetTransientExecutionActive(_busGranted);
 
 	// Begin the DMA work loop
 	while (_workerThreadActive)
