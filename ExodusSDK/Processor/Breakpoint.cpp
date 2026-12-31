@@ -262,6 +262,9 @@ void Breakpoint::LoadState(IHierarchicalStorageNode& node)
 	node.ExtractAttribute(L"HitCounterIncrement", _hitCounterIncrement);
 	node.ExtractAttribute(L"BreakOnCounter", _breakOnCounter);
 	node.ExtractAttribute(L"BreakCounter", _breakCounter);
+
+	// Older versions could save a break counter of zero
+	SetBreakCounter(_breakCounter);
 }
 
 //----------------------------------------------------------------------------------------------------------------------

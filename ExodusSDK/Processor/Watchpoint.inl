@@ -21,7 +21,8 @@ Watchpoint::Watchpoint(unsigned int addressBusWidth, unsigned int dataBusWidth, 
 	_hitCounter = 0;
 	_hitCounterIncrement = 0;
 	_breakOnCounter = false;
-	_breakCounter = 0;
+	_breakCounter = 1;
+	_preIncrementCounter = false;
 
 	_read = true;
 	_write = true;
