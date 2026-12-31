@@ -337,6 +337,8 @@ void M68000::Reset()
 {
 	// Queue the reset exception for the next cycle
 	_group0Vector = Exceptions::Reset;
+	_group0ReadWriteFlag = false;
+	_group0InstructionFlag = false;
 	_group0ExceptionPending = true;
 }
 
