@@ -6,9 +6,15 @@
 #include "HierarchicalStorage/HierarchicalStorage.pkg"
 #include "Stream/Stream.pkg"
 #include "WindowsSupport/WindowsSupport.pkg"
+#include "ZIP/ZIP.pkg"
 #include <dlfcn.h>
 #include <algorithm>
+#include <memory>
 #include <set>
+#include <errno.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <wctype.h>
 
 // Views belong to the existing user interface, so any requests to open one are ignored
 class NullViewManager :public IViewManager
@@ -27,6 +33,11 @@ public:
 
 static const char* const ButtonNames[(size_t)EmulatorHost::Button::Count] = {"Up", "Down", "Left", "Right", "A", "B", "C", "Start", "X", "Y", "Z", "Mode"};
 static const wchar_t* const CartridgePortName = L"Cartridge Port";
+static const wchar_t* const BootROMName = L"Boot ROM";
+static const wchar_t* const BootROMSettingName = L"TMSS";
+static const wchar_t* const BootROMOptionNames[] = {L"None", L"Boot ROM without VDP Lockout", L"Boot ROM with VDP Lockout"};
+static const wchar_t* const ROMExtensions[] = {L"bin", L"gen", L"md"};
+static const wchar_t ArchivePathSeparator = L'|';
 static const unsigned int MaximumROMSize = 0x400000;
 
 // This only exists so that RunFrame always returns, in nanoseconds. The longest possible frame is 512 lines, or about 33ms, with the
@@ -43,7 +54,7 @@ EmulatorHost::EmulatorHost(const Configuration& configuration)
 //----------------------------------------------------------------------------------------------------------------------
 // Setup
 //----------------------------------------------------------------------------------------------------------------------
-bool EmulatorHost::Fail(const std::string& message)
+bool EmulatorHost::Fail(const std::string& message) const
 {
 	_errorMessage = message;
 	return false;
@@ -99,9 +110,10 @@ bool EmulatorHost::LoadDevicePlugin(const std::string& name)
 bool EmulatorHost::Start()
 {
 	// Create the folder for backup RAM, as the system doesn't
-	if (_configuration.enableBackupRAMFiles && !CreateDirectory(GetGlobalPreferencePathPersistentState(), true))
+	std::wstring backupRAMDirectory = GetGlobalPreferencePathPersistentState();
+	if (_configuration.enableBackupRAMFiles && !CreateDirectory(backupRAMDirectory, true))
 	{
-		return Fail("Could not create a folder in " + _configuration.dataDirectory);
+		return Fail("Could not create the folder " + UTF16ToUTF8(backupRAMDirectory));
 	}
 
 	// Create the system
@@ -123,6 +135,9 @@ bool EmulatorHost::Start()
 	_system->SetAcceptInputWhenStoppedState(true);
 	_system->SetRunWhenProgramModuleLoadedState(false);
 	_system->SetEnablePersistentState(_configuration.enableBackupRAMFiles);
+	std::wstring captureDirectory = GetGlobalPreferencePathCaptures();
+	CreateDirectory(captureDirectory, true);
+	_system->SetCapturePath(captureDirectory);
 
 	// Load each device, and connect them to form the console
 	for (const char* name : {"315-5313", "M68000", "MD1600IO", "Memory", "SN76489", "YM2612", "Z80"})
@@ -136,6 +151,7 @@ bool EmulatorHost::Start()
 	{
 		return false;
 	}
+	ApplyBootROMMode();
 	std::list<IDevice*> devices = _system->GetLoadedDevices();
 	for (IDevice* device : devices)
 	{
@@ -261,19 +277,20 @@ bool EmulatorHost::LoadROM(const std::string& path)
 {
 	// Check the ROM before replacing the current one
 	std::wstring pathUTF16 = UTF8ToUTF16(path);
-	std::wstring name = PathGetFileName(pathUTF16);
+	std::vector<std::wstring> pathElements = PathSplitElements(pathUTF16);
+	std::wstring name = PathGetFileName(pathElements.back());
 	MegaDriveROMModule::Header header;
 	{
-		Stream::File file;
-		if (!file.Open(pathUTF16, Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open))
+		std::unique_ptr<Stream::IStream> file(OpenExistingFileForRead(pathUTF16));
+		if (file == nullptr)
 		{
 			return Fail("Could not open " + path);
 		}
-		if (file.Size() > MaximumROMSize)
+		if (file->Size() > MaximumROMSize)
 		{
 			return Fail(UTF16ToUTF8(name) + " is larger than 4MB, which isn't supported");
 		}
-		if (!MegaDriveROMModule::ReadHeader(file, header))
+		if (!MegaDriveROMModule::ReadHeader(*file, header))
 		{
 			return Fail(UTF16ToUTF8(name) + " isn't a Mega Drive ROM");
 		}
@@ -308,11 +325,34 @@ bool EmulatorHost::LoadROM(const std::string& path)
 	_romName = UTF16ToUTF8(name);
 	_romRegion = GetActiveRegion();
 	SetRegion(_region);
+	ApplyBootROMMode();
 
 	_system->Initialize();
 	_stoppedProcessors.clear();
 	_resendButtons = true;
 	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool EmulatorHost::FindROMsInArchive(const std::string& archivePath, std::vector<std::string>& romPaths) const
+{
+	Stream::File file;
+	ZIPArchive archive;
+	if (!file.Open(UTF8ToUTF16(archivePath), Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open) || !archive.LoadFromStream(file))
+	{
+		return Fail("Could not read " + archivePath);
+	}
+	for (unsigned int i = 0; i < archive.GetFileEntryCount(); ++i)
+	{
+		std::wstring name = archive.GetFileEntry(i)->GetFileName();
+		std::wstring extension = PathGetFileExtension(name);
+		std::transform(extension.begin(), extension.end(), extension.begin(), towlower);
+		if (std::find(std::begin(ROMExtensions), std::end(ROMExtensions), extension) != std::end(ROMExtensions))
+		{
+			romPaths.push_back(archivePath + UTF16ToUTF8(ArchivePathSeparator + name));
+		}
+	}
+	return !romPaths.empty() || Fail("There are no Mega Drive ROMs in " + archivePath);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -365,6 +405,59 @@ std::string EmulatorHost::GetActiveRegion() const
 		return "";
 	}
 	return UTF16ToUTF8(option.GetName());
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Boot ROM functions
+//----------------------------------------------------------------------------------------------------------------------
+bool EmulatorHost::SetBootROM(const std::string& path)
+{
+	std::wstring pathUTF16 = UTF8ToUTF16(path);
+	std::list<unsigned int> romIDs = _system->GetEmbeddedROMIDs();
+	for (unsigned int romID : romIDs)
+	{
+		EmbeddedROMInfo info;
+		if (!_system->GetEmbeddedROMInfo(romID, info) || (info.GetName().Get() != BootROMName))
+		{
+			continue;
+		}
+
+		// The system doesn't report whether it could read the file
+		{
+			Stream::File file;
+			if (!file.Open(pathUTF16, Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open))
+			{
+				return Fail("Could not open " + path);
+			}
+			unsigned int maximumSize = info.GetROMRegionSize() * (info.GetROMEntryBitCount() / 8);
+			if ((file.Size() == 0) || (file.Size() > maximumSize))
+			{
+				return Fail(path + " isn't a boot ROM. They're " + std::to_string(maximumSize / 1024) + "KB or smaller.");
+			}
+		}
+		_bootROMLoaded = _system->SetEmbeddedROMPath(romID, pathUTF16);
+		return _bootROMLoaded || Fail("Could not load " + path);
+	}
+	return Fail("This console doesn't have a boot ROM");
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool EmulatorHost::HasBootROM() const
+{
+	return _bootROMLoaded;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::SetBootROMMode(BootROMMode mode)
+{
+	_bootROMMode = mode;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// The console uses its boot ROM by default, even if it's empty, and then nothing would run
+void EmulatorHost::ApplyBootROMMode()
+{
+	SelectConsoleSettingOption(BootROMSettingName, BootROMOptionNames[(size_t)(_bootROMLoaded? _bootROMMode: BootROMMode::None)]);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -443,6 +536,13 @@ bool EmulatorHost::HardReset()
 void EmulatorHost::SetThrottling(bool state)
 {
 	_system->SetThrottlingState(state);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::SetBackupRAMFilesEnabled(bool state)
+{
+	_configuration.enableBackupRAMFiles = state;
+	_system->SetEnablePersistentState(state && CreateDirectory(GetGlobalPreferencePathPersistentState(), true));
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -669,21 +769,36 @@ void EmulatorHost::RunTo(IProcessor& processor, unsigned int address)
 //----------------------------------------------------------------------------------------------------------------------
 // State functions
 //----------------------------------------------------------------------------------------------------------------------
-bool EmulatorHost::SaveState(const std::string& path)
+static ISystemGUIInterface::FileType GetStateFileType(const std::wstring& path)
+{
+	return (PathGetFileExtension(path) == L"xml")? ISystemGUIInterface::FileType::XML: ISystemGUIInterface::FileType::ZIP;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool EmulatorHost::SaveState(const std::string& path, bool debuggerState)
 {
 	std::wstring pathUTF16 = UTF8ToUTF16(path);
-	bool result = CreateDirectory(PathGetDirectory(pathUTF16), true) && _system->SaveState(pathUTF16, ISystemGUIInterface::FileType::ZIP, false);
+	bool result = CreateDirectory(PathGetDirectory(pathUTF16), true) && _system->SaveState(pathUTF16, GetStateFileType(pathUTF16), debuggerState);
 	_resendButtons = true;
 	return result || Fail("Could not save the state to " + path);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-bool EmulatorHost::LoadState(const std::string& path)
+bool EmulatorHost::LoadState(const std::string& path, bool debuggerState)
 {
+	// Loading the wrong type would report success without changing anything
+	std::wstring pathUTF16 = UTF8ToUTF16(path);
+	ISystemGUIInterface::FileType fileType = GetStateFileType(pathUTF16);
+	ISystemGUIInterface::StateInfo info = _system->GetStateInfo(pathUTF16, fileType);
+	if (info.valid && (info.debuggerState != debuggerState))
+	{
+		return Fail(path + (debuggerState? " isn't a debugger state": " is a debugger state"));
+	}
+
 	// The state includes which buttons were pressed, so replace them with the current ones
-	bool result = _system->LoadState(UTF8ToUTF16(path), ISystemGUIInterface::FileType::ZIP, false);
+	bool result = _system->LoadState(pathUTF16, fileType, debuggerState);
 	_resendButtons = true;
-	if (result && !IsRunning())
+	if (result && !debuggerState && !IsRunning())
 	{
 		_stoppedProcessors.clear();
 	}
@@ -829,6 +944,19 @@ std::vector<std::string> EmulatorHost::GetLogMessages() const
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+// Returns the contents of a file, which can be in an archive
+bool EmulatorHost::ReadFile(const std::string& path, std::vector<unsigned char>& data) const
+{
+	std::unique_ptr<Stream::IStream> file(OpenExistingFileForRead(UTF8ToUTF16(path)));
+	if (file == nullptr)
+	{
+		return false;
+	}
+	data.resize((size_t)file->Size());
+	return data.empty() || file->ReadData(data.data(), (Stream::IStream::SizeType)data.size());
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // IGUIExtensionInterface functions
 //----------------------------------------------------------------------------------------------------------------------
 unsigned int EmulatorHost::GetIGUIExtensionInterfaceVersion() const { return ThisIGUIExtensionInterfaceVersion(); }
@@ -853,9 +981,9 @@ bool EmulatorHost::SelectNewFile(const Marshal::In<std::wstring>&, const Marshal
 
 Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferencePathModules() const { return UTF8ToUTF16(_configuration.moduleDirectory); }
 Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferencePathSavestates() const { return UTF8ToUTF16(_configuration.dataDirectory + "/States"); }
-Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferencePathPersistentState() const { return UTF8ToUTF16(_configuration.dataDirectory + "/PersistentState"); }
+Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferencePathPersistentState() const { return UTF8ToUTF16(_configuration.backupRAMDirectory.empty()? (_configuration.dataDirectory + "/PersistentState"): _configuration.backupRAMDirectory); }
 Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferencePathWorkspaces() const { return UTF8ToUTF16(_configuration.dataDirectory); }
-Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferencePathCaptures() const { return UTF8ToUTF16(_configuration.dataDirectory + "/Captures"); }
+Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferencePathCaptures() const { return UTF8ToUTF16(_configuration.captureDirectory.empty()? (_configuration.dataDirectory + "/Captures"): _configuration.captureDirectory); }
 Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferencePathAssemblies() const { return UTF8ToUTF16(_configuration.pluginDirectory); }
 Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferenceInitialSystem() const { return std::wstring(); }
 Marshal::Ret<std::wstring> EmulatorHost::GetGlobalPreferenceInitialWorkspace() const { return std::wstring(); }
@@ -868,19 +996,44 @@ bool EmulatorHost::GetGlobalPreferenceShowDebugConsole() const { return false; }
 //----------------------------------------------------------------------------------------------------------------------
 Marshal::Ret<std::vector<std::wstring>> EmulatorHost::PathSplitElements(const Marshal::In<std::wstring>& path) const
 {
-	return std::vector<std::wstring>(1, path.Get());
+	// The separator can also be part of a file name here, so the whole path is used if it exists
+	std::wstring remainingPath = path;
+	std::vector<std::wstring> elements;
+	size_t separator;
+	while (((separator = remainingPath.find(ArchivePathSeparator)) != std::wstring::npos) && (access(UTF16ToUTF8(remainingPath).c_str(), F_OK) != 0))
+	{
+		elements.push_back(remainingPath.substr(0, separator));
+		remainingPath.erase(0, separator + 1);
+	}
+	elements.push_back(remainingPath);
+	return elements;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 Stream::IStream* EmulatorHost::OpenExistingFileForRead(const Marshal::In<std::wstring>& path) const
 {
-	Stream::File* file = new Stream::File();
-	if (!file->Open(path, Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open))
+	std::vector<std::wstring> pathElements = PathSplitElements(path);
+	std::unique_ptr<Stream::File> file(new Stream::File());
+	if (!file->Open(pathElements.front(), Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open))
 	{
-		delete file;
 		return nullptr;
 	}
-	return file;
+
+	// Each of the other elements is the name of a file inside the previous one
+	std::unique_ptr<Stream::IStream> stream = std::move(file);
+	for (size_t i = 1; i < pathElements.size(); ++i)
+	{
+		ZIPArchive archive;
+		ZIPFileEntry* entry = archive.LoadFromStream(*stream)? archive.GetFileEntry(pathElements[i]): nullptr;
+		std::unique_ptr<Stream::Buffer> buffer(new Stream::Buffer(0));
+		if ((entry == nullptr) || !entry->Decompress(*buffer))
+		{
+			return nullptr;
+		}
+		buffer->SetStreamPos(0);
+		stream = std::move(buffer);
+	}
+	return stream.release();
 }
 
 //----------------------------------------------------------------------------------------------------------------------

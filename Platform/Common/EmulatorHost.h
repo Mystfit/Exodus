@@ -21,6 +21,7 @@ public:
 
 	// Enumerations
 	enum class ControllerType { None, ThreeButton, SixButton };
+	enum class BootROMMode { None, WithoutLockout, WithLockout };
 	enum class Button { Up, Down, Left, Right, A, B, C, Start, X, Y, Z, Mode, Count };
 
 	// Structures
@@ -28,7 +29,9 @@ public:
 	{
 		std::string pluginDirectory;
 		std::string moduleDirectory; // Contains the definitions of the console and controllers
-		std::string dataDirectory;   // Backup RAM and generated files are stored here
+		std::string dataDirectory;   // Generated files are stored here, and the other files if they don't have a directory
+		std::string backupRAMDirectory;
+		std::string captureDirectory; // The default for recordings and traces
 		bool enableBackupRAMFiles = true;
 		bool enableThrottling = true;
 		std::function<IAudioOutput*(unsigned int channelCount, unsigned int samplesPerSec)> createAudioOutput;
@@ -43,8 +46,11 @@ public:
 	void Shutdown();
 	const std::string& GetErrorMessage() const;
 
-	// ROM functions. Loading a ROM replaces the current one, and leaves the system stopped.
+	// ROM functions. Loading a ROM replaces the current one, and leaves the system stopped. The path of a file in a ZIP archive is the
+	// path of the archive, then '|', then its name in the archive. FindROMsInArchive gives the paths of everything which has the
+	// extension of a ROM, and returns false if there aren't any.
 	bool LoadROM(const std::string& path);
+	bool FindROMsInArchive(const std::string& archivePath, std::vector<std::string>& romPaths) const;
 	void UnloadROM();
 	bool IsROMLoaded() const;
 	const std::string& GetROMName() const;
@@ -54,6 +60,13 @@ public:
 	void SetRegion(const std::string& region);
 	std::string GetActiveRegion() const;
 
+	// Boot ROM functions. Later consoles start with a program which checks the cartridge. With the lockout, they also don't let a game
+	// use the VDP until it has written "SEGA" to the TMSS register. The mode has no effect until a ROM is loaded or the console is
+	// turned off and on, and it's always None if there's no boot ROM.
+	bool SetBootROM(const std::string& path);
+	bool HasBootROM() const;
+	void SetBootROMMode(BootROMMode mode);
+
 	// Execution functions
 	void Run();
 	void Stop();
@@ -61,6 +74,7 @@ public:
 	void SoftReset();
 	bool HardReset();
 	void SetThrottling(bool state);
+	void SetBackupRAMFilesEnabled(bool state);
 
 	// Runs until the console has finished its next picture, then returns with the system stopped. This sends any button changes
 	// first, and doesn't limit the speed. The picture is in the VDP's drawing plane until the system runs again, and the audio
@@ -78,9 +92,10 @@ public:
 	void RunTo(IProcessor& processor, unsigned int address);
 	std::vector<IProcessor*> GetProcessors() const;
 
-	// State functions
-	bool SaveState(const std::string& path);
-	bool LoadState(const std::string& path);
+	// State functions. A state is compressed unless its name ends with ".xml". A debugger state has the settings of the debugger
+	// instead of the state of the console, including breakpoints, so loading one replaces those.
+	bool SaveState(const std::string& path, bool debuggerState = false);
+	bool LoadState(const std::string& path, bool debuggerState = false);
 
 	// Controller functions. Call SendButtonChanges regularly while the system is running. Changes which are made while it's
 	// stopped are sent when it runs again.
@@ -93,6 +108,7 @@ public:
 	ISystemGUIInterface& GetSystem() const;
 	IS315_5313& GetVDP() const;
 	std::vector<std::string> GetLogMessages() const;
+	bool ReadFile(const std::string& path, std::vector<unsigned char>& data) const;
 
 public:
 	// IGUIExtensionInterface functions
@@ -138,11 +154,12 @@ private:
 	};
 
 private:
-	bool Fail(const std::string& message);
+	bool Fail(const std::string& message) const;
 	void* LoadPlugin(const std::string& name) const;
 	bool LoadDevicePlugin(const std::string& name);
 	bool LoadModule(const std::string& path, const std::wstring& portName, unsigned int& moduleID);
 	bool GetConsoleSetting(const std::wstring& name, unsigned int& settingID, ModuleSettingInfo& info) const;
+	void ApplyBootROMMode();
 	bool SelectConsoleSettingOption(const std::wstring& name, const std::wstring& optionName);
 	void PrepareToRun(IProcessor* steppingProcessor);
 	void StartSystem(IProcessor* steppingProcessor = nullptr);
@@ -162,6 +179,8 @@ private:
 	std::string _romName;
 	std::string _region;
 	std::string _romRegion;
+	BootROMMode _bootROMMode = BootROMMode::None;
+	bool _bootROMLoaded = false;
 	ControllerPort _ports[ControllerPortCount];
 	bool _resendButtons = true;
 	bool _finishedFrame = false;

@@ -1,8 +1,10 @@
-// Checks that ROMs, controllers, regions, resets, states and backup RAM work through EmulatorHost. The ROM is generated here. It
+// Checks that ROMs, archives, boot ROMs, controllers, regions, resets, states and backup RAM work through EmulatorHost. The ROM is generated here. It
 // records everything it reads in the work RAM of the console, so that this can check it.
 #include "../../Common/EmulatorHost.h"
 #include "TestROM.h"
 #include "Memory/IMemory.h"
+#include "DataConversion/DataConversion.pkg"
+#include "ZIP/ZIP.pkg"
 #include <stdint.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -133,6 +135,21 @@ static bool CheckSRAM(EmulatorHost& host, unsigned int address, bool written)
 	return true;
 }
 
+static void WriteArchive(const std::string& path, const std::vector<std::pair<std::wstring, std::string>>& files)
+{
+	ZIPArchive archive;
+	for (const std::pair<std::wstring, std::string>& file : files)
+	{
+		Stream::File source;
+		ZIPFileEntry entry;
+		CHECK(source.Open(UTF8ToUTF16(file.second), Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open) && entry.Compress(source));
+		entry.SetFileName(file.first);
+		archive.AddFileEntry(entry);
+	}
+	Stream::File target;
+	CHECK(target.Open(UTF8ToUTF16(path), Stream::File::OpenMode::WriteOnly, Stream::File::CreateMode::Create) && archive.SaveToStream(target));
+}
+
 //----------------------------------------------------------------------------------------------------------------------
 int main()
 {
@@ -197,6 +214,21 @@ int main()
 	CHECK(ReadButtons(*host, 0, true) == 0);
 	CHECK(!host->LoadState(directory + "/missing.zip"));
 
+	// States which aren't compressed, and debugger states. Neither type can be loaded as the other.
+	std::string xmlStatePath = directory + "/states/test.xml";
+	std::string debuggerStatePath = directory + "/states/debugger.zip";
+	unsigned int xmlLoopCount = ReadRAM(*host, LoopCount);
+	CHECK(host->SaveState(xmlStatePath) && host->SaveState(debuggerStatePath, true));
+	RunFor(*host, 10);
+	CHECK(host->LoadState(xmlStatePath) && (ReadRAM(*host, LoopCount) == xmlLoopCount));
+	CHECK(!host->LoadState(debuggerStatePath) && !host->LoadState(statePath, true));
+	CHECK(host->LoadState(debuggerStatePath, true) && (ReadRAM(*host, LoopCount) == xmlLoopCount));
+
+	// Every state except those for the debugger has a picture
+	std::vector<unsigned char> picture;
+	CHECK(host->ReadFile(statePath + "|screenshot.png", picture) && (picture.size() > 8) && (memcmp(picture.data() + 1, "PNG", 3) == 0));
+	CHECK(!host->ReadFile(debuggerStatePath + "|screenshot.png", picture));
+
 	// Change the type of controller while a ROM is loaded
 	CHECK(host->SetControllerType(1, ControllerType::SixButton));
 	host->SetButtonState(1, Button::Mode, true);
@@ -230,6 +262,60 @@ int main()
 		RunFor(*host, 4);
 		CHECK((ReadRAM(*host, Version) & 0xC0) == test.version);
 	}
+
+	// ROMs in archives
+	std::string archivePath = directory + "/roms.zip";
+	std::string europeanPath = directory + "/european.md";
+	WriteTestROM(europeanPath, "E");
+	WriteArchive(archivePath, {{L"readme.txt", xmlStatePath}, {L"folder/first.BIN", romPath}, {L"caf\xE9.md", europeanPath}});
+	std::vector<std::string> romPaths;
+	CHECK(host->FindROMsInArchive(archivePath, romPaths) && (romPaths == std::vector<std::string>{archivePath + "|folder/first.BIN", archivePath + "|caf\xC3\xA9.md"}));
+	for (const std::string& path : romPaths)
+	{
+		CHECK(host->LoadROM(path));
+		CHECK(host->GetROMName() == ((path == romPaths.front())? "first.BIN": "caf\xC3\xA9.md"));
+		CHECK(host->GetActiveRegion() == ((path == romPaths.front())? "U": "E"));
+		RunFor(*host, 4);
+		CHECK(ReadRAM(*host, LoopCount) > 0);
+	}
+	CHECK(!host->LoadROM(archivePath + "|missing.bin"));
+	romPaths.clear();
+	WriteArchive(archivePath, {{L"readme.txt", xmlStatePath}});
+	CHECK(!host->FindROMsInArchive(archivePath, romPaths) && !host->FindROMsInArchive(romPath, romPaths) && !host->FindROMsInArchive(directory + "/missing.zip", romPaths));
+
+	// The separator can also be part of the name of a file
+	std::string separatorPath = directory + "/a|b.bin";
+	WriteTestROM(separatorPath, "JUE");
+	CHECK(host->LoadROM(separatorPath) && (host->GetROMName() == "a|b.bin"));
+
+	// The boot ROM runs instead of the game if it's turned on, and nothing changes without one
+	const unsigned int bootROMResult = 0x40;
+	std::string bootROMPath = directory + "/boot.bin";
+	{
+		ROMBuilder bootROM;
+		bootROM.WriteByte(0xFF0000 + bootROMResult, 0x5A);
+		bootROM.Jump(bootROM.GetPosition());
+		bootROM.Save(bootROMPath, "JUE");
+	}
+	CHECK(!host->SetBootROM(bootROMPath) && !host->HasBootROM());
+	std::filesystem::resize_file(bootROMPath, 0x4000);
+	CHECK(!host->SetBootROM(directory + "/missing.bin") && !host->HasBootROM());
+	host->SetBootROMMode(EmulatorHost::BootROMMode::WithoutLockout);
+	CHECK(host->LoadROM(romPath));
+	RunFor(*host, 4);
+	CHECK((ReadRAM(*host, LoopCount) > 0) && (ReadRAM(*host, bootROMResult) != 0x5A));
+	CHECK(host->SetBootROM(bootROMPath) && host->HasBootROM());
+	for (EmulatorHost::BootROMMode mode : {EmulatorHost::BootROMMode::WithoutLockout, EmulatorHost::BootROMMode::WithLockout, EmulatorHost::BootROMMode::None})
+	{
+		bool usesBootROM = (mode != EmulatorHost::BootROMMode::None);
+		host->SetBootROMMode(mode);
+		CHECK(host->HardReset());
+		unsigned int startLoopCount = ReadRAM(*host, LoopCount);
+		RunFor(*host, 4);
+		CHECK((ReadRAM(*host, bootROMResult) == 0x5A) == usesBootROM);
+		CHECK((ReadRAM(*host, LoopCount) == startLoopCount) == usesBootROM);
+	}
+	CHECK(host->LoadROM(directory + "/region.bin"));
 
 	// Files which can't be loaded leave the current ROM running
 	CHECK(!host->LoadROM(directory + "/missing.bin"));
