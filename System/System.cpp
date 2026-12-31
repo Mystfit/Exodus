@@ -4733,7 +4733,8 @@ void System::UnloadModuleInternal(unsigned int moduleID)
 	for (UnmappedLineStateList::const_iterator i = _unmappedLineStateList.begin(); i != _unmappedLineStateList.end(); ++i)
 	{
 		// Retrieve information on the module that contains the target device
-		LoadedModuleInfoMap::const_iterator deviceLoadedModuleIterator = _loadedModuleInfoMap.find(moduleID);
+		unsigned int deviceModuleID = i->targetDevice->GetDeviceModuleID();
+		LoadedModuleInfoMap::const_iterator deviceLoadedModuleIterator = _loadedModuleInfoMap.find(deviceModuleID);
 		if (deviceLoadedModuleIterator == _loadedModuleInfoMap.end())
 		{
 			continue;
