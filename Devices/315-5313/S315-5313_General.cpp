@@ -2268,6 +2268,13 @@ bool S315_5313::AdvanceProcessorState(unsigned int mclkCyclesTarget, bool stopAt
 			_screenModeRS0 = screenModeRS0New;
 			_screenModeRS1 = screenModeRS1New;
 
+			// The hcounter value for the hblank set point is different in each screen mode.
+			// Move to the same point in the new mode, so that the rest of the line is
+			// valid, and the vcounter is only advanced once for it.
+			//##TODO## Test this on the hardware. We don't know which hcounter value the
+			// real VDP continues from when the screen mode changes.
+			_hcounter = GetHScanSettings(_screenModeRS0, _screenModeRS1).hblankSetPoint;
+
 			// Now that we've processed this screen mode settings change, flag that no
 			// settings change is required.
 			hscanSettingsChanged = false;

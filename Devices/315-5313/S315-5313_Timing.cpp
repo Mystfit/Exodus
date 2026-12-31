@@ -972,6 +972,7 @@ bool S315_5313::AdvanceHVCounterSession(HVCounterAdvanceSession& advanceSession,
 		advanceSession.screenModeRS0Current = advanceSession.screenModeRS0New;
 		advanceSession.screenModeRS1Current = advanceSession.screenModeRS1New;
 		advanceSession.hscanSettings = &GetHScanSettings(advanceSession.screenModeRS0Current, advanceSession.screenModeRS1Current);
+		advanceSession.hcounterCurrent = advanceSession.hscanSettings->hblankSetPoint;
 	}
 
 	// If vertical scan information has changed, and we've just advanced to vblank, latch

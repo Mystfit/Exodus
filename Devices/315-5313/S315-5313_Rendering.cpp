@@ -326,6 +326,10 @@ void S315_5313::AdvanceRenderProcess(unsigned int mclkCyclesRemainingToAdvance)
 
 			// Latch updated screen mode settings
 			hscanSettings = &GetHScanSettings(_renderDigitalScreenModeRS0Active, _renderDigitalScreenModeRS1Active);
+
+			// Move to the same point in the new screen mode. This needs to match the
+			// changes made to the hcounter in AdvanceProcessorState.
+			_renderDigitalHCounterPos = hscanSettings->hblankSetPoint;
 		}
 
 		// If we've reached a point where vertical screen mode settings need to be latched,
@@ -480,9 +484,9 @@ void S315_5313::UpdateDigitalRenderProcess(const AccessTarget& accessTarget, con
 	}
 
 	// Perform the next internal update step for the current hcounter location. Note that
-	// when the screen mode changes from H40 to H32, the hcounter is already past the last
-	// value which is used before blanking in H32 mode, so it goes through values which
-	// normally don't occur in that mode. There are no update steps for those.
+	// the hcounter stays valid when the screen mode changes, but older saved states can
+	// contain a value which doesn't occur in the current mode. There are no update steps
+	// for those.
 	if (hcounterLinear < internalOperationArraySize)
 	{
 		const InternalRenderOp& nextInternalOperation = internalOperationArray[hcounterLinear];
