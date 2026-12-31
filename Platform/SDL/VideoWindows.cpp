@@ -216,7 +216,7 @@ class PatternsWindow :public VideoWindow
 {
 public:
 	PatternsWindow(Debugger& debugger)
-	:VideoWindow(debugger, "Patterns", 74, 30)
+	:VideoWindow(debugger, "Patterns", 84, 30)
 	{ }
 
 protected:
@@ -226,15 +226,21 @@ protected:
 		DrawZoom(_zoom);
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(GetEditWidth(10));
-		ImGui::Combo("##Palette", &_palette, "Palette 0\0" "Palette 1\0" "Palette 2\0" "Palette 3\0" "Grey\0");
+		ImGui::Combo("##Palette", &_palette, "Palette 0\0" "Palette 1\0" "Palette 2\0" "Palette 3\0" "Grey\0" "Grey (inverted)\0");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(GetEditWidth(10));
+		ImGui::BeginDisabled(_palette >= GreyPalette);
+		ImGui::Combo("##Mode", &_mode, "Normal\0" "Shadow\0" "Highlight\0");
+		ImGui::EndDisabled();
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(GetEditWidth(5));
 		ImGui::Combo("per row", &_columnIndex, "16\0" "32\0" "64\0" "128\0");
 		ImGui::SameLine();
-		ImGui::Checkbox("8x16", &_doubleHeight);
-		ImGui::SetItemTooltip("The size of the tiles, which is only used by interlace mode 2");
+		ImGui::SetNextItemWidth(GetEditWidth(10));
+		ImGui::Combo("##Size", &_tileSize, "Automatic\0" "8x8\0" "8x16\0");
+		ImGui::SetItemTooltip("The size of the tiles. They're 8x16 in interlace mode 2.");
 
-		unsigned int height = _doubleHeight? 16: 8;
+		unsigned int height = (_tileSize == 0)? state.cellHeight: ((_tileSize == 2)? 16: 8);
 		unsigned int columnCount = 16u << _columnIndex;
 		unsigned int tileCount = VRAMSize / (height * 4);
 		_view.SetSize((int)(columnCount * 8), (int)((tileCount / columnCount) * height));
@@ -274,17 +280,25 @@ protected:
 	}
 
 private:
+	static const int GreyPalette = 4;
+
 	ImU32 GetPixelColor(const VideoState& state, unsigned int value) const
 	{
-		return (_palette == 4)? IM_COL32(value * 17, value * 17, value * 17, 255): state.colors[0][((unsigned int)_palette * 16) + value];
+		if (_palette >= GreyPalette)
+		{
+			unsigned int level = ((_palette == GreyPalette)? value: (15 - value)) * 17;
+			return IM_COL32(level, level, level, 255);
+		}
+		return state.colors[_mode][((unsigned int)_palette * 16) + value];
 	}
 
 private:
 	PixelView _view;
 	int _zoom = 1;
 	int _palette = 0;
+	int _mode = 0;
 	int _columnIndex = 1;
-	bool _doubleHeight = false;
+	int _tileSize = 0;
 };
 
 //----------------------------------------------------------------------------------------------------------------------
