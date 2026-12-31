@@ -270,13 +270,18 @@ bool MegaDriveROMLoader::BuildROMFileModuleFromFile(const std::wstring& filePath
 	node.CreateChild(L"BusInterface.MapDevice").CreateAttribute(L"BusInterfaceName", L"BusInterface").CreateAttribute(L"DeviceInstanceName", L"ROM").CreateAttribute(L"CELineConditions", L"FCCPUSpace=0, CE0=1").CreateAttributeHex(L"MemoryMapBase", 0, 6).CreateAttributeHex(L"MemoryMapSize", romRegionSizePadded.GetData(), 0).CreateAttributeHex(L"AddressMask", romRegionAddressMask, 0).CreateAttribute(L"AddressDiscardLowerBitCount", 1);
 	if (sramPresent)
 	{
-		//##TODO## Generate address masks and shift counts here rather than using address
-		// line mappings
-
 		// Calculate the size of the SRAM region in the address space. If the SRAM is
 		// 16-bit, the region size is simply the byte size of the SRAM. If the SRAM is
 		// 8-bit, the region size is twice the byte size.
 		unsigned int sramRegionSize = (sram16Bit)? sramByteSize: (sramByteSize * 2);
+
+		// Calculate the address mask for the SRAM region. This needs to include every address
+		// line which is used within the region, or parts of the SRAM would overlap.
+		unsigned int sramAddressMask = 1;
+		while (sramAddressMask < (sramRegionSize - 1))
+		{
+			sramAddressMask = (sramAddressMask << 1) | 1;
+		}
 
 		// Determine any write CE line conditions that apply
 		std::wstring extraCEWriteConditions;
@@ -286,8 +291,8 @@ bool MegaDriveROMLoader::BuildROMFileModuleFromFile(const std::wstring& filePath
 			extraCEWriteConditions += (sramMapOnOddBytes)? L"1": L"0";
 		}
 
-		node.CreateChild(L"BusInterface.MapDevice").CreateAttribute(L"BusInterfaceName", L"BusInterface").CreateAttribute(L"DeviceInstanceName", L"SRAM").CreateAttribute(L"CELineConditions", L"FCCPUSpace=0, CE0=1, R/W=1").CreateAttributeHex(L"MemoryMapBase", sramStartLocation, 6).CreateAttributeHex(L"MemoryMapSize", sramRegionSize, 0).CreateAttribute(L"AddressLineMapping", L"[09][08][07][06][05][04][03][02][01]").CreateAttribute(L"DataLineMapping", L"[07][06][05][04][03][02][01][00]");
-		node.CreateChild(L"BusInterface.MapDevice").CreateAttribute(L"BusInterfaceName", L"BusInterface").CreateAttribute(L"DeviceInstanceName", L"SRAM").CreateAttribute(L"CELineConditions", L"FCCPUSpace=0, CE0=1, R/W=0" + extraCEWriteConditions).CreateAttributeHex(L"MemoryMapBase", sramStartLocation, 6).CreateAttributeHex(L"MemoryMapSize", sramRegionSize, 0).CreateAttribute(L"AddressLineMapping", L"[09][08][07][06][05][04][03][02][01]").CreateAttribute(L"DataLineMapping", L"[07][06][05][04][03][02][01][00]");
+		node.CreateChild(L"BusInterface.MapDevice").CreateAttribute(L"BusInterfaceName", L"BusInterface").CreateAttribute(L"DeviceInstanceName", L"SRAM").CreateAttribute(L"CELineConditions", L"FCCPUSpace=0, CE0=1, R/W=1").CreateAttributeHex(L"MemoryMapBase", sramStartLocation, 6).CreateAttributeHex(L"MemoryMapSize", sramRegionSize, 0).CreateAttributeHex(L"AddressMask", sramAddressMask, 0).CreateAttribute(L"AddressDiscardLowerBitCount", 1).CreateAttribute(L"DataLineMapping", L"[07][06][05][04][03][02][01][00]");
+		node.CreateChild(L"BusInterface.MapDevice").CreateAttribute(L"BusInterfaceName", L"BusInterface").CreateAttribute(L"DeviceInstanceName", L"SRAM").CreateAttribute(L"CELineConditions", L"FCCPUSpace=0, CE0=1, R/W=0" + extraCEWriteConditions).CreateAttributeHex(L"MemoryMapBase", sramStartLocation, 6).CreateAttributeHex(L"MemoryMapSize", sramRegionSize, 0).CreateAttributeHex(L"AddressMask", sramAddressMask, 0).CreateAttribute(L"AddressDiscardLowerBitCount", 1).CreateAttribute(L"DataLineMapping", L"[07][06][05][04][03][02][01][00]");
 	}
 	node.CreateChild(L"System.SetLineState").CreateAttribute(L"SystemLineName", L"CART").CreateAttribute(L"Value", 1);
 

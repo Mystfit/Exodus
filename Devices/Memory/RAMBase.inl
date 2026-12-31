@@ -77,7 +77,7 @@ bool RAMBase<T>::Construct(IHierarchicalStorageNode& node)
 		unsigned int initialMemoryDataSize = ((dataStreamByteSize + (memoryArrayEntryByteSize - 1)) / memoryArrayEntryByteSize);
 		unsigned int entriesToRead = (_memoryArraySize < entriesInDataStream)? _memoryArraySize: entriesInDataStream;
 		_initialMemoryData.resize(initialMemoryDataSize);
-		if (!dataStream.ReadDataBigEndian(&_memoryArray[0], entriesToRead))
+		if (!dataStream.ReadDataBigEndian(&_initialMemoryData[0], entriesToRead))
 		{
 			return false;
 		}
