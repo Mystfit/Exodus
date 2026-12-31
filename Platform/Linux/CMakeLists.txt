@@ -1,8 +1,10 @@
-# Builds the emulation core and a test program without a user interface. This doesn't use the Win32 API, or the replacement for it
-# which is part of the macOS port.
+# Builds Exodus for Linux, using SDL and Dear ImGui, and a test program without a user interface. This doesn't use the Win32 API, or
+# the replacement for it which is part of the macOS port.
 #     cmake -S Platform/Linux -B build-linux -G Ninja -DCMAKE_CXX_COMPILER=clang++ && cmake --build build-linux
 cmake_minimum_required(VERSION 3.20)
 project(ExodusLinux CXX)
+
+option(EXODUS_BUILD_SDL "Build the application. Without this, only the test program is built, and SDL isn't needed." ON)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	message(FATAL_ERROR "This build only supports Linux.")
@@ -96,3 +98,20 @@ exodus_program(exodus-headless Headless/Main.cpp)
 exodus_program(exodus-host-test Tests/HostTest.cpp)
 enable_testing()
 add_test(NAME host COMMAND exodus-host-test)
+
+if(EXODUS_BUILD_SDL)
+	find_package(SDL3 REQUIRED)
+	include(FetchContent)
+	# To use a copy which has already been downloaded, add -DFETCHCONTENT_SOURCE_DIR_IMGUI=path
+	FetchContent_Declare(imgui URL "https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b-docking.tar.gz"
+		URL_HASH SHA256=90ded916bd57db2e0e171b6b098940a47c6f5042725dcdc67fb19940ca8bfdcc)
+	FetchContent_MakeAvailable(imgui)
+	add_library(ImGui STATIC "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp" "${imgui_SOURCE_DIR}/imgui_tables.cpp" "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
+		"${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
+	target_include_directories(ImGui SYSTEM PUBLIC "${imgui_SOURCE_DIR}")
+	target_link_libraries(ImGui PUBLIC SDL3::SDL3)
+
+	file(GLOB sources CONFIGURE_DEPENDS "${EXODUS_DIR}/Platform/SDL/*.cpp")
+	exodus_program(exodus ${sources})
+	target_link_libraries(exodus PRIVATE ImGui)
+endif()

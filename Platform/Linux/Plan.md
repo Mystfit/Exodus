@@ -20,7 +20,7 @@ The Windows and macOS versions must keep working. Nothing here should change how
 | --- | --- | --- |
 | 0 | Prove that the core runs on Linux | Done |
 | 1 | Core without Win32 | Done, except for the items left open below |
-| 2 | Playable SDL3 program | Not started. A throwaway prototype worked. |
+| 2 | Playable SDL3 program | Written and tested with scripts. Needs playing with a real window, speakers and gamepad. |
 | 3 | Debugger windows | Not started |
 | 4 | Run exactly one frame | Not started. The cause of the current problem is known. |
 | 5 | Libretro core | Not started. Needs stage 4. |
@@ -86,8 +86,8 @@ before stage 5:
     silently mix them up. Put each device in its own namespace.
   - Every plugin exports `GetDeviceEntry` and `GetInterfaceVersion`. `Exodus/main.cpp` has code for static linking, but it's out of
     date and refers to functions which no longer exist.
-- [ ] Embed `Sega Mega Drive 1600.xml` and the controller modules, and load ROMs from memory. `WriteROMModule` in `Main.cpp` writes a
-      temporary file at the moment.
+- [ ] Embed `Sega Mega Drive 1600.xml` and the controller modules, and load ROMs from memory. `EmulatorHost` writes a
+      module file for each ROM at the moment.
 - [ ] Remove the image libraries from the core. The VDP and `System` still use them for screenshots.
 
 **Checked:** four test ROMs (1, 3, 4 and 5) give the same pictures as before, at three different lengths. The original Linux build, which used the
@@ -96,20 +96,41 @@ sound chip, and the right frequency arrives through `IAudioOutput`.
 
 ## Stage 2: playable SDL3 program
 
-- [ ] A new program in its own folder, such as `Platform/SDL`, as it isn't only for Linux. It implements `IGUIExtensionInterface`, as
-      `Headless/Main.cpp` does.
-- [ ] Video: copy the last complete frame from the VDP to a texture, with the correct aspect ratio.
-- [ ] Sound: one SDL audio stream for each device, which SDL mixes. Drop audio when running too fast, and fill gaps when running
-      too slowly.
-- [ ] Keyboard and controllers. `System::TranslateKeyCode` only understands Windows key codes, so convert SDL's keys to
-      `ISystemDeviceInterface::KeyCode` in the program.
-- [ ] Load ROMs from a file dialog, the command line, and by dropping a file on the window. Detect the region.
-- [ ] Save states, settings, and backup RAM.
+`Platform/Common/EmulatorHost` does everything which doesn't depend on SDL, so the libretro core can use it too. `Platform/SDL` is the
+application.
+
+- [x] Video: the last complete frame from the VDP, with the correct aspect ratio for NTSC and PAL, and optional borders.
+- [x] Sound: one SDL audio stream for each device, which SDL mixes.
+- [x] Keyboard and gamepads, which can be changed, for 3 and 6 button controllers. Each controller button has its own key code in
+      `ISystemDeviceInterface::KeyCode`, and the application decides which real keys press it.
+- [x] Load ROMs from a file dialog, the command line, and by dropping a file on the window. Detect the region, or choose one.
+- [x] Save states, settings, screenshots, and backup RAM.
+- [ ] Play games for 30 minutes on Wayland and X11, with sound and a gamepad.
+- [ ] Save backup RAM while a game is running. It's only written when the ROM is unloaded, so a crash or power failure loses it.
 
 **Done when:** games can be played for 30 minutes on Wayland and X11, with sound and a controller.
 
-The prototype ran at about 60 fps with the disassembly and register windows open, but only with SDL's offscreen video and dummy
-audio. A real window, audible sound and a controller haven't been tried.
+**Checked**, using SDL's offscreen video and simulated input: keys and a virtual gamepad reach the game, including keys pressed while
+paused. Backup RAM survives quitting. PAL ROMs run at 50 fps. Tones have no gaps or clicks for 45 seconds, even when the audio device
+runs 0.3% faster or slower than it should. The test ROMs give the same pictures as before. `Tests/HostTest.cpp` covers the rest.
+
+**Problems in the shared code which this found and fixed.** These affect Windows and macOS too, so each group has its own branch from
+`master`, which can become a pull request. `linux-support` merges them.
+
+`fix-backup-ram`:
+
+- Only the first 512 bytes of backup RAM were connected, so games which use more overwrote their own saves. Existing save files still
+  load, but ones from those games were already damaged.
+- The initial contents of RAM were ignored, so new backup RAM contained 0 instead of FF.
+
+`fix-save-states`:
+
+- A state couldn't be loaded if the name of the ROM contained `&` or `<`.
+- A state which was loaded before the system first ran was lost.
+
+`fix-disconnected-controllers`:
+
+- Removing a controller left its last buttons connected.
 
 ## Stage 3: debugger windows
 
@@ -198,7 +219,8 @@ testing on a real machine, so agree the timing with the owner first.
 
 ## Rules
 
-- Keep commits small and separate, as on `macos-port`. Fixes which help every platform go in their own commits.
+- Keep commits small and separate, as on `macos-port`. Fixes which help every platform go in their own branches from
+  `master`, so they can become pull requests. Merge those here instead of copying the commits.
 - Files from the original project use CRLF line endings. Keep them. New files in `Platform` use LF.
 - Exodus is under the MIT licence. BlastEm is GPL, and Genesis Plus GX and PicoDrive are non-commercial. Compare results with them, but
   **don't copy their code**, including their libretro code.
@@ -211,9 +233,9 @@ testing on a real machine, so agree the timing with the owner first.
 
 ## Handover
 
-- **Last worked on:** stage 1. It isn't committed yet.
-- **Next:** stage 2.
-- **Not checked:** that Windows and macOS still build. Stage 1 changed shared code, so build both before merging. On Linux, the shared
+- **Last worked on:** stage 2.
+- **Next:** play some games with the real window, then stage 3.
+- **Not checked:** that Windows and macOS still build. Stages 1 and 2 changed shared code, so build both before merging. On Linux, the shared
   and user interface source passes a syntax check against the macOS headers, apart from five files which failed before too. Nothing has
   been compiled with Visual Studio.
 - Plugins need rebuilding, because `ISystemDeviceInterface` has a new function.
