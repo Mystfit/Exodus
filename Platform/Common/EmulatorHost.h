@@ -6,8 +6,10 @@
 #define __EMULATORHOST_H__
 #include "SystemInterface/SystemInterface.pkg"
 #include "ExtensionInterface/ExtensionInterface.pkg"
+#include "Processor/Processor.pkg"
 #include "315-5313/IS315_5313.h"
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -59,6 +61,15 @@ public:
 	void SoftReset();
 	bool HardReset();
 	void SetThrottling(bool state);
+
+	// Debugging functions. The system also stops by itself when it reaches a breakpoint or watchpoint, so check IsRunning. Each of
+	// these stops the system first if it's running. StepInto returns with the system stopped. The others leave it running if they
+	// haven't finished yet, and it stops when they have.
+	void StepInto(IProcessor& processor);
+	void StepOver(IProcessor& processor);
+	void StepOut(IProcessor& processor);
+	void RunTo(IProcessor& processor, unsigned int address);
+	std::vector<IProcessor*> GetProcessors() const;
 
 	// State functions
 	bool SaveState(const std::string& path);
@@ -126,6 +137,10 @@ private:
 	bool LoadModule(const std::string& path, const std::wstring& portName, unsigned int& moduleID);
 	bool GetConsoleSetting(const std::wstring& name, unsigned int& settingID, ModuleSettingInfo& info) const;
 	bool SelectConsoleSettingOption(const std::wstring& name, const std::wstring& optionName);
+	void StartSystem(IProcessor* steppingProcessor = nullptr);
+	std::vector<IProcessor*> FindStoppedProcessors() const;
+	std::vector<IProcessor*> GetStoppedProcessors() const;
+	void LeaveBreakpoints(const IProcessor* ignoredProcessor = nullptr);
 
 private:
 	Configuration _configuration;
@@ -140,6 +155,10 @@ private:
 	std::string _romRegion;
 	ControllerPort _ports[ControllerPortCount];
 	bool _resendButtons = true;
+	mutable bool _stopRequested = true;
+	mutable std::vector<IProcessor*> _stoppedProcessors;
+	IProcessor* _steppingProcessor = nullptr;
+	std::map<IProcessor*, unsigned int> _watchpointHitCounts;
 };
 
 #endif

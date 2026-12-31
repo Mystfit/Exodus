@@ -303,6 +303,7 @@ bool EmulatorHost::LoadROM(const std::string& path)
 	SetRegion(_region);
 
 	_system->Initialize();
+	_stoppedProcessors.clear();
 	_resendButtons = true;
 	return true;
 }
@@ -364,20 +365,39 @@ std::string EmulatorHost::GetActiveRegion() const
 //----------------------------------------------------------------------------------------------------------------------
 void EmulatorHost::Run()
 {
-	_system->RunSystem();
-	_resendButtons = true;
+	if (!IsRunning())
+	{
+		LeaveBreakpoints();
+		StartSystem();
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 void EmulatorHost::Stop()
 {
-	_system->StopSystem();
+	// If the system has already stopped by itself, remember that, as it needs to move past whatever stopped it
+	if (IsRunning())
+	{
+		_stopRequested = true;
+		_system->StopSystem();
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 bool EmulatorHost::IsRunning() const
 {
-	return _system->SystemRunning();
+	if (_system->SystemRunning())
+	{
+		return true;
+	}
+
+	// If it stopped by itself, find out why now, as the breakpoint could be deleted before it runs again
+	if (!_stopRequested)
+	{
+		_stoppedProcessors = FindStoppedProcessors();
+		_stopRequested = true;
+	}
+	return false;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -419,6 +439,177 @@ void EmulatorHost::SetThrottling(bool state)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+// Debugging functions
+//----------------------------------------------------------------------------------------------------------------------
+std::vector<IProcessor*> EmulatorHost::GetProcessors() const
+{
+	std::vector<IProcessor*> processors;
+	std::list<IDevice*> devices = _system->GetLoadedDevices();
+	for (IDevice* device : devices)
+	{
+		IProcessor* processor = dynamic_cast<IProcessor*>(device);
+		if (processor != nullptr)
+		{
+			processors.push_back(processor);
+		}
+	}
+	return processors;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+static bool IsAtBreakpoint(IProcessor& processor)
+{
+	unsigned int address = processor.GetCurrentPC();
+	std::list<IBreakpoint*> breakpoints = processor.GetBreakpointList();
+	for (IBreakpoint* breakpoint : breakpoints)
+	{
+		if (breakpoint->GetEnabled() && breakpoint->GetBreakEvent() && breakpoint->PassesLocationCondition(address))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+static unsigned int GetWatchpointHitCount(IProcessor& processor)
+{
+	unsigned int hitCount = 0;
+	std::list<IWatchpoint*> watchpoints = processor.GetWatchpointList();
+	for (IWatchpoint* watchpoint : watchpoints)
+	{
+		hitCount += (watchpoint->GetEnabled() && watchpoint->GetBreakEvent())? watchpoint->GetHitCounter(): 0;
+	}
+	return hitCount;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Finds the processors which would stop the system in the same place if it ran again
+std::vector<IProcessor*> EmulatorHost::FindStoppedProcessors() const
+{
+	std::vector<IProcessor*> processors = GetProcessors();
+	std::vector<IProcessor*> stoppedProcessors;
+	for (IProcessor* processor : processors)
+	{
+		std::map<IProcessor*, unsigned int>::const_iterator hitCount = _watchpointHitCounts.find(processor);
+		bool atWatchpoint = (hitCount != _watchpointHitCounts.end()) && (hitCount->second != GetWatchpointHitCount(*processor));
+		if (IsAtBreakpoint(*processor) || atWatchpoint || (processor == _steppingProcessor))
+		{
+			stoppedProcessors.push_back(processor);
+		}
+	}
+
+	// Other things can stop the system too, like exceptions, and there's no way to find out which processor it was
+	return stoppedProcessors.empty()? processors: stoppedProcessors;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+std::vector<IProcessor*> EmulatorHost::GetStoppedProcessors() const
+{
+	// Include any which have had a breakpoint added where they are since then
+	std::vector<IProcessor*> processors = GetProcessors();
+	std::vector<IProcessor*> stoppedProcessors;
+	for (IProcessor* processor : processors)
+	{
+		if (IsAtBreakpoint(*processor) || (std::find(_stoppedProcessors.begin(), _stoppedProcessors.end(), processor) != _stoppedProcessors.end()))
+		{
+			stoppedProcessors.push_back(processor);
+		}
+	}
+	return stoppedProcessors;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Breakpoints stop the system before the instruction runs, and watchpoints before the one which used the memory. Executing that
+// instruction by itself ignores them.
+void EmulatorHost::LeaveBreakpoints(const IProcessor* ignoredProcessor)
+{
+	std::vector<IProcessor*> processors = GetStoppedProcessors();
+	for (IProcessor* processor : processors)
+	{
+		if (processor != ignoredProcessor)
+		{
+			processor->GetDevice()->GetDeviceContext()->ExecuteDeviceStep();
+		}
+	}
+	_stoppedProcessors.clear();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::StartSystem(IProcessor* steppingProcessor)
+{
+	_steppingProcessor = steppingProcessor;
+	_stoppedProcessors.clear();
+	_watchpointHitCounts.clear();
+	std::vector<IProcessor*> processors = GetProcessors();
+	for (IProcessor* processor : processors)
+	{
+		_watchpointHitCounts[processor] = GetWatchpointHitCount(*processor);
+	}
+	_stopRequested = false;
+	_system->RunSystem();
+	_resendButtons = true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::StepInto(IProcessor& processor)
+{
+	Stop();
+	LeaveBreakpoints(&processor);
+	processor.GetDevice()->GetDeviceContext()->ExecuteDeviceStep();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::StepOver(IProcessor& processor)
+{
+	Stop();
+	OpcodeInfo opcodeInfo;
+	processor.GetOpcodeInfo(processor.GetCurrentPC(), opcodeInfo);
+	size_t callDepth = processor.GetCallStack().Get().size();
+	StepInto(processor);
+
+	// If that went into a subroutine or an interrupt, or back to the start of a loop, run until it finishes
+	if (processor.GetCallStack().Get().size() > callDepth)
+	{
+		processor.BreakOnStepOutCurrentOpcode();
+		StartSystem(&processor);
+	}
+	else if (opcodeInfo.GetIsValidOpcode() && opcodeInfo.GetOpcodeIsCountedLoop() && (processor.GetCurrentPC() != opcodeInfo.GetOpcodeCountedLoopEndLocation()))
+	{
+		processor.BreakOnTargetOpcodeTransient(opcodeInfo.GetOpcodeCountedLoopEndLocation());
+		StartSystem(&processor);
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::StepOut(IProcessor& processor)
+{
+	// The current instruction may be the one which returns, so start checking before leaving it
+	Stop();
+	std::vector<IProcessor*> stoppedProcessors = GetStoppedProcessors();
+	LeaveBreakpoints(&processor);
+	processor.BreakOnStepOutCurrentOpcode();
+	if (std::find(stoppedProcessors.begin(), stoppedProcessors.end(), &processor) != stoppedProcessors.end())
+	{
+		processor.GetDevice()->GetDeviceContext()->ExecuteDeviceStep();
+	}
+	StartSystem(&processor);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::RunTo(IProcessor& processor, unsigned int address)
+{
+	Stop();
+	LeaveBreakpoints();
+	if (processor.GetCurrentPC() == address)
+	{
+		StepInto(processor);
+	}
+	processor.BreakOnTargetOpcodeTransient(address);
+	StartSystem(&processor);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // State functions
 //----------------------------------------------------------------------------------------------------------------------
 bool EmulatorHost::SaveState(const std::string& path)
@@ -435,6 +626,10 @@ bool EmulatorHost::LoadState(const std::string& path)
 	// The state includes which buttons were pressed, so replace them with the current ones
 	bool result = _system->LoadState(UTF8ToUTF16(path), ISystemGUIInterface::FileType::ZIP, false);
 	_resendButtons = true;
+	if (result && !IsRunning())
+	{
+		_stoppedProcessors.clear();
+	}
 	return result || Fail("Could not load the state from " + path);
 }
 

@@ -82,7 +82,7 @@ endforeach()
 
 # Loads the plugins, the console and ROMs. Each program uses this.
 add_library(EmulatorHost STATIC "${EXODUS_DIR}/Platform/Common/EmulatorHost.cpp" "${EXODUS_DIR}/Exodus/DeviceInfo.cpp" "${EXODUS_DIR}/Exodus/SystemInfo.cpp")
-target_link_libraries(EmulatorHost PUBLIC SystemInterface HierarchicalStorage ThreadLib Stream ${CMAKE_DL_LIBS})
+target_link_libraries(EmulatorHost PUBLIC SystemInterface Processor HierarchicalStorage ThreadLib Stream ${CMAKE_DL_LIBS})
 get_property(EXODUS_PLUGINS GLOBAL PROPERTY EXODUS_PLUGINS)
 file(GLOB modules CONFIGURE_DEPENDS "${EXODUS_DIR}/Data/Modules/*.xml")
 add_custom_target(Modules COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/Modules"
@@ -96,8 +96,10 @@ endfunction()
 
 exodus_program(exodus-headless Headless/Main.cpp)
 exodus_program(exodus-host-test Tests/HostTest.cpp)
+exodus_program(exodus-debugger-test Tests/DebuggerTest.cpp)
 enable_testing()
 add_test(NAME host COMMAND exodus-host-test)
+add_test(NAME debugger COMMAND exodus-debugger-test)
 
 if(EXODUS_BUILD_SDL)
 	find_package(SDL3 REQUIRED)
