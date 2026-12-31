@@ -78,9 +78,21 @@ foreach(device SN76489 YM2612)
 	exodus_plugin(${device} "Devices/${device}" Processor GenericAccess Device ThreadLib Debug Stream AudioStream)
 endforeach()
 
-add_executable(exodus-headless Headless/Main.cpp "${EXODUS_DIR}/Exodus/DeviceInfo.cpp" "${EXODUS_DIR}/Exodus/SystemInfo.cpp")
-target_include_directories(exodus-headless PRIVATE "${EXODUS_DIR}/Exodus")
-target_compile_definitions(exodus-headless PRIVATE EXODUS_MODULE_DIR="${EXODUS_DIR}/Data/Modules")
-target_link_libraries(exodus-headless PRIVATE SystemInterface HierarchicalStorage ThreadLib Stream ${CMAKE_DL_LIBS})
+# Loads the plugins, the console and ROMs. Each program uses this.
+add_library(EmulatorHost STATIC "${EXODUS_DIR}/Platform/Common/EmulatorHost.cpp" "${EXODUS_DIR}/Exodus/DeviceInfo.cpp" "${EXODUS_DIR}/Exodus/SystemInfo.cpp")
+target_link_libraries(EmulatorHost PUBLIC SystemInterface HierarchicalStorage ThreadLib Stream ${CMAKE_DL_LIBS})
 get_property(EXODUS_PLUGINS GLOBAL PROPERTY EXODUS_PLUGINS)
-add_dependencies(exodus-headless ${EXODUS_PLUGINS})
+file(GLOB modules CONFIGURE_DEPENDS "${EXODUS_DIR}/Data/Modules/*.xml")
+add_custom_target(Modules COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/Modules"
+	COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${modules} "${CMAKE_BINARY_DIR}/Modules")
+
+function(exodus_program name)
+	add_executable(${name} ${ARGN})
+	target_link_libraries(${name} PRIVATE EmulatorHost)
+	add_dependencies(${name} Modules ${EXODUS_PLUGINS})
+endfunction()
+
+exodus_program(exodus-headless Headless/Main.cpp)
+exodus_program(exodus-host-test Tests/HostTest.cpp)
+enable_testing()
+add_test(NAME host COMMAND exodus-host-test)

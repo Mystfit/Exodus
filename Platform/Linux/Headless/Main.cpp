@@ -1,13 +1,8 @@
 // Runs a Mega Drive ROM without a user interface, saves the last picture, and reports the speed. This is a test of the emulation
 // core on Linux, and an example of the least a host needs to provide. See Platform/Linux/Readme.md.
-#include "SystemInterface/SystemInterface.pkg"
-#include "ExtensionInterface/ExtensionInterface.pkg"
-#include "Stream/Stream.pkg"
-#include "315-5313/IS315_5313.h"
-#include "DeviceInfo.h"
-#include "SystemInfo.h"
+#include "../../Common/EmulatorHost.h"
 #include "DataConversion/DataConversion.pkg"
-#include <dlfcn.h>
+#include "Stream/Stream.pkg"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,28 +10,15 @@
 #include <unistd.h>
 #include <atomic>
 #include <chrono>
-#include <string>
+#include <filesystem>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
 //----------------------------------------------------------------------------------------------------------------------
-// Host interfaces
+// Output
 //----------------------------------------------------------------------------------------------------------------------
-class HeadlessViewManager :public IViewManager
-{
-public:
-	virtual unsigned int GetIViewManagerVersion() const { return ThisIViewManagerVersion(); }
-	virtual bool OpenView(IViewPresenter&, bool) { return true; }
-	virtual bool OpenView(IViewPresenter&, IHierarchicalStorageNode&, bool) { return true; }
-	virtual void CloseView(IViewPresenter&, bool) { }
-	virtual void ShowView(IViewPresenter&) { }
-	virtual void HideView(IViewPresenter&) { }
-	virtual void ActivateView(IViewPresenter&) { }
-	virtual bool WaitUntilViewOpened(IViewPresenter&) { return true; }
-	virtual void WaitUntilViewClosed(IViewPresenter&) { }
-};
-
 // Counts the audio it receives, and optionally saves it. Audio never limits the speed of emulation.
 class HeadlessAudioOutput :public IAudioOutput
 {
@@ -72,161 +54,6 @@ private:
 };
 std::atomic<unsigned long long> HeadlessAudioOutput::totalFrameCount;
 
-class HeadlessInterface :public IGUIExtensionInterface
-{
-public:
-	typedef std::wstring String;
-	virtual unsigned int GetIGUIExtensionInterfaceVersion() const { return ThisIGUIExtensionInterfaceVersion(); }
-	virtual IViewManager& GetViewManager() const { return _viewManager; }
-	virtual void* GetMainWindowHandle() const { return nullptr; }
-
-	virtual bool CanModuleBeLoaded(const Marshal::In<String>&) const { return true; }
-	virtual bool LoadModuleFromFile(const Marshal::In<String>&) { return false; }
-	virtual void UnloadModule(unsigned int) { }
-	virtual void UnloadAllModules() { }
-	virtual bool LoadAssembly(const Marshal::In<String>&) { return false; }
-
-	virtual bool GetGlobalPreference(const Marshal::In<String>&, IHierarchicalStorageNode&) const { return false; }
-	virtual void SetGlobalPreference(const Marshal::In<String>&, const IHierarchicalStorageNode&) { }
-	virtual void ClearGlobalPreference(const Marshal::In<String>&) { }
-	virtual Marshal::Ret<String> GetGlobalPreferencePathModules() const { return String(L"."); }
-	virtual Marshal::Ret<String> GetGlobalPreferencePathSavestates() const { return String(L"."); }
-	virtual Marshal::Ret<String> GetGlobalPreferencePathPersistentState() const { return String(L"."); }
-	virtual Marshal::Ret<String> GetGlobalPreferencePathWorkspaces() const { return String(L"."); }
-	virtual Marshal::Ret<String> GetGlobalPreferencePathCaptures() const { return String(L"."); }
-	virtual Marshal::Ret<String> GetGlobalPreferencePathAssemblies() const { return String(L"."); }
-	virtual Marshal::Ret<String> GetGlobalPreferenceInitialSystem() const { return String(); }
-	virtual Marshal::Ret<String> GetGlobalPreferenceInitialWorkspace() const { return String(); }
-	virtual bool GetGlobalPreferenceEnableThrottling() const { return false; }
-	virtual bool GetGlobalPreferenceRunWhenProgramModuleLoaded() const { return false; }
-	virtual bool GetGlobalPreferenceEnablePersistentState() const { return false; }
-	virtual bool GetGlobalPreferenceLoadWorkspaceWithDebugState() const { return false; }
-	virtual bool GetGlobalPreferenceShowDebugConsole() const { return false; }
-
-	virtual bool SelectExistingFile(const Marshal::In<String>&, const Marshal::In<String>&, const Marshal::In<String>&, const Marshal::In<String>&, bool, const Marshal::Out<String>&) const { return false; }
-	virtual bool SelectNewFile(const Marshal::In<String>&, const Marshal::In<String>&, const Marshal::In<String>&, const Marshal::In<String>&, const Marshal::Out<String>&) const { return false; }
-	virtual Marshal::Ret<std::vector<String>> PathSplitElements(const Marshal::In<String>& path) const { return std::vector<String>(1, path.Get()); }
-	virtual Stream::IStream* OpenExistingFileForRead(const Marshal::In<String>& path) const
-	{
-		Stream::File* file = new Stream::File();
-		if (file->Open(path, Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open)) return file;
-		fprintf(stderr, "Could not open %s\n", UTF16ToUTF8(path.Get()).c_str());
-		delete file;
-		return nullptr;
-	}
-	virtual void DeleteFileStream(Stream::IStream* stream) const { delete stream; }
-
-	virtual IAudioOutput* CreateAudioOutput(unsigned int channelCount, unsigned int samplesPerSec)
-	{
-		std::wstring path = audioPath.empty()? std::wstring(): (audioPath + L"." + std::to_wstring(audioOutputs.size() + 1) + L".wav");
-		audioOutputs.push_back(new HeadlessAudioOutput(path, channelCount, samplesPerSec));
-		return audioOutputs.back();
-	}
-
-	std::wstring audioPath;
-	std::vector<HeadlessAudioOutput*> audioOutputs; // These belong to the devices, which are never deleted
-
-private:
-	mutable HeadlessViewManager _viewManager;
-};
-
-//----------------------------------------------------------------------------------------------------------------------
-// Loading
-//----------------------------------------------------------------------------------------------------------------------
-static void* LoadPlugin(const char* name)
-{
-	char path[PATH_MAX] = {};
-	if (readlink("/proc/self/exe", path, sizeof(path) - 1) < 0) return nullptr;
-	std::string fileName(path);
-	fileName = fileName.substr(0, fileName.find_last_of('/')) + "/plugins/" + name + ".so";
-	void* plugin = dlopen(fileName.c_str(), RTLD_LAZY | RTLD_LOCAL);
-	if (plugin == nullptr) fprintf(stderr, "%s\n", dlerror());
-	return plugin;
-}
-
-static bool RegisterDevices(ISystemGUIInterface& system, const char* pluginName)
-{
-	void* plugin = LoadPlugin(pluginName);
-	if (plugin == nullptr) return false;
-	bool (*getDeviceEntry)(unsigned int, IDeviceInfo&) = (bool (*)(unsigned int, IDeviceInfo&))dlsym(plugin, "GetDeviceEntry");
-	if (getDeviceEntry == nullptr) return false;
-	DeviceInfo info;
-	for (unsigned int i = 0; getDeviceEntry(i, info); ++i)
-	{
-		if (!system.RegisterDevice(info, (AssemblyHandle)plugin)) return false;
-	}
-	return true;
-}
-
-// Writes the same module definition as the simplest case in MegaDriveROMLoader::BuildROMFileModuleFromFile. Backup RAM isn't
-// supported, and the console's region is always the default one.
-static bool WriteROMModule(const std::string& romPath, const std::string& modulePath)
-{
-	char fullPath[PATH_MAX];
-	FILE* rom = fopen(romPath.c_str(), "rb");
-	if ((rom == nullptr) || (realpath(romPath.c_str(), fullPath) == nullptr))
-	{
-		perror(romPath.c_str());
-		return false;
-	}
-	fseek(rom, 0, SEEK_END);
-	long romSize = ftell(rom);
-	fclose(rom);
-	if ((romSize <= 0) || (romSize > 0x400000))
-	{
-		fprintf(stderr, "%s: the ROM must be between 1 byte and 4MB\n", romPath.c_str());
-		return false;
-	}
-	long regionSize = 1;
-	while (regionSize < romSize) regionSize <<= 1;
-
-	std::string escapedPath;
-	for (const char* i = fullPath; *i != '\0'; ++i)
-	{
-		if (*i == '&') escapedPath += "&amp;";
-		else if (*i == '<') escapedPath += "&lt;";
-		else escapedPath += *i;
-	}
-	FILE* module = fopen(modulePath.c_str(), "wb");
-	if (module == nullptr) return false;
-	// Exodus uses the byte order mark to recognize UTF-8
-	fprintf(module,
-		"\xEF\xBB\xBF<Module SystemClassName=\"SegaMegaDrive\" ModuleClassName=\"ROM\" ModuleInstanceName=\"ROM\" ProgramModule=\"1\">\n"
-		"<System.ImportConnector ConnectorClassName=\"CartridgePort\" ConnectorInstanceName=\"Cartridge Port\" />\n"
-		"<System.ImportBusInterface ConnectorInstanceName=\"Cartridge Port\" BusInterfaceName=\"BusInterface\" ImportName=\"BusInterface\" />\n"
-		"<System.ImportSystemLine ConnectorInstanceName=\"Cartridge Port\" SystemLineName=\"CART\" ImportName=\"CART\" />\n"
-		"<Device DeviceName=\"ROM16\" InstanceName=\"ROM\" BinaryDataPresent=\"1\" SeparateBinaryData=\"1\">%s</Device>\n"
-		"<BusInterface.MapDevice BusInterfaceName=\"BusInterface\" DeviceInstanceName=\"ROM\" CELineConditions=\"FCCPUSpace=0, CE0=1\""
-		" MemoryMapBase=\"0x000000\" MemoryMapSize=\"0x%lX\" AddressMask=\"0x%lX\" AddressDiscardLowerBitCount=\"1\" />\n"
-		"<System.SetLineState SystemLineName=\"CART\" Value=\"1\" />\n"
-		"</Module>\n", escapedPath.c_str(), regionSize, regionSize - 1);
-	return (fclose(module) == 0);
-}
-
-static bool LoadMegaDrive(ISystemGUIInterface& system, const std::string& romPath)
-{
-	ISystemGUIInterface::ConnectorMappingList connections;
-	if (!system.LoadModule(UTF8ToUTF16(EXODUS_MODULE_DIR "/Sega Mega Drive 1600.xml"), connections)) return false;
-	std::list<unsigned int> connectorIDs = system.GetConnectorIDs();
-	for (unsigned int connectorID : connectorIDs)
-	{
-		ConnectorInfo info;
-		if (!system.GetConnectorInfo(connectorID, info) || (info.GetConnectorClassName().Get() != L"CartridgePort")) continue;
-		ISystemGUIInterface::ConnectorMapping mapping;
-		mapping.connectorID = connectorID;
-		mapping.importingModuleConnectorInstanceName = L"Cartridge Port";
-		connections.push_back(mapping);
-	}
-
-	std::string modulePath = "/tmp/exodus-headless-" + std::to_string(getpid()) + ".xml";
-	bool result = WriteROMModule(romPath, modulePath) && system.LoadModule(UTF8ToUTF16(modulePath.c_str()), connections);
-	unlink(modulePath.c_str());
-	return result;
-}
-
-//----------------------------------------------------------------------------------------------------------------------
-// Output
-//----------------------------------------------------------------------------------------------------------------------
 static bool SavePicture(IS315_5313& vdp, const char* path)
 {
 	unsigned int plane = vdp.GetImageCompletedBufferPlaneNo();
@@ -299,34 +126,42 @@ static int Run(int argc, char** argv)
 		return 2;
 	}
 
-	// Create the system, and connect a console and the ROM
-	HeadlessInterface gui;
-	gui.audioPath = UTF8ToUTF16(audioPath);
-	void* systemPlugin = LoadPlugin("System");
-	bool (*getSystemEntry)(unsigned int, ISystemInfo&) = (systemPlugin != nullptr)? (bool (*)(unsigned int, ISystemInfo&))dlsym(systemPlugin, "GetSystemEntry"): nullptr;
-	SystemInfo systemInfo;
-	if ((getSystemEntry == nullptr) || !getSystemEntry(0, systemInfo)) return 1;
-	ISystemGUIInterface& system = *systemInfo.GetAllocator()(gui);
-	system.SetThrottlingState(false);
-	system.SetRunWhenProgramModuleLoadedState(false);
-	system.SetEnablePersistentState(false);
-	bool loaded = true;
-	for (const char* pluginName : {"315-5313", "M68000", "MD1600IO", "Memory", "SN76489", "YM2612", "Z80"}) loaded = loaded && RegisterDevices(system, pluginName);
-	loaded = loaded && LoadMegaDrive(system, paths[0]);
-	if (verbose || !loaded)
+	// Load the console and the ROM. Everything the host writes goes in a temporary folder.
+	char programPath[PATH_MAX] = {};
+	char dataDirectory[] = "/tmp/exodus-headless-XXXXXX";
+	if ((readlink("/proc/self/exe", programPath, sizeof(programPath) - 1) < 0) || (mkdtemp(dataDirectory) == nullptr))
 	{
-		std::vector<ISystemGUIInterface::SystemLogEntry> log = system.GetEventLog();
-		for (const ISystemGUIInterface::SystemLogEntry& entry : log) fprintf(stderr, "%s\n", UTF16ToUTF8(entry.text).c_str());
-	}
-	IS315_5313* vdp = nullptr;
-	std::list<IDevice*> devices = system.GetLoadedDevices();
-	for (IDevice* device : devices) if (vdp == nullptr) vdp = dynamic_cast<IS315_5313*>(device);
-	if (!loaded || (vdp == nullptr))
-	{
-		fprintf(stderr, "The system could not be loaded\n");
+		perror("exodus-headless");
 		return 1;
 	}
-	system.Initialize();
+	std::string programDirectory = std::filesystem::path(programPath).parent_path().string();
+	std::vector<HeadlessAudioOutput*> audioOutputs; // These belong to the devices, which are never deleted
+	EmulatorHost::Configuration configuration;
+	configuration.pluginDirectory = programDirectory + "/plugins";
+	configuration.moduleDirectory = programDirectory + "/Modules";
+	configuration.dataDirectory = dataDirectory;
+	configuration.enableBackupRAMFiles = false;
+	configuration.enableThrottling = false;
+	configuration.createAudioOutput = [&](unsigned int channelCount, unsigned int samplesPerSec)
+	{
+		std::string path = audioPath.empty()? std::string(): (audioPath + "." + std::to_string(audioOutputs.size() + 1) + ".wav");
+		audioOutputs.push_back(new HeadlessAudioOutput(UTF8ToUTF16(path), channelCount, samplesPerSec));
+		return audioOutputs.back();
+	};
+	EmulatorHost& host = *new EmulatorHost(configuration);
+	bool loaded = host.Start() && host.LoadROM(std::filesystem::absolute(paths[0]).string());
+	std::filesystem::remove_all(dataDirectory);
+	if (verbose)
+	{
+		for (const std::string& message : host.GetLogMessages()) fprintf(stderr, "%s\n", message.c_str());
+	}
+	if (!loaded)
+	{
+		fprintf(stderr, "%s\n", host.GetErrorMessage().c_str());
+		return 1;
+	}
+	ISystemGUIInterface& system = host.GetSystem();
+	IS315_5313* vdp = &host.GetVDP();
 
 	// The first frames are slower, so they aren't included in the reported speed
 	const unsigned int warmUpFrames = 20;
@@ -354,7 +189,7 @@ static int Run(int argc, char** argv)
 		fprintf(stderr, "state: saved %s in %.0f ms, loaded %s in %.0f ms\n", saved? "ok": "FAILED", (times[1] - times[0]) * 1000, restored? "ok": "FAILED", (times[2] - loadStart) * 1000);
 	}
 
-	for (HeadlessAudioOutput* output : gui.audioOutputs) output->CloseFile();
+	for (HeadlessAudioOutput* output : audioOutputs) output->CloseFile();
 
 	rusage usage;
 	getrusage(RUSAGE_SELF, &usage);

@@ -1,0 +1,145 @@
+// Runs a Mega Drive for a program which has its own user interface. This loads the plugins, the console, controllers and ROMs,
+// and provides everything the system expects from its host. It doesn't depend on SDL, or any other user interface library.
+//
+// Unless stated otherwise, call everything from one thread. All paths are UTF-8.
+#ifndef __EMULATORHOST_H__
+#define __EMULATORHOST_H__
+#include "SystemInterface/SystemInterface.pkg"
+#include "ExtensionInterface/ExtensionInterface.pkg"
+#include "315-5313/IS315_5313.h"
+#include <functional>
+#include <string>
+#include <vector>
+
+class EmulatorHost :public IGUIExtensionInterface
+{
+public:
+	// Constants
+	static const unsigned int ControllerPortCount = 2;
+
+	// Enumerations
+	enum class ControllerType { None, ThreeButton, SixButton };
+	enum class Button { Up, Down, Left, Right, A, B, C, Start, X, Y, Z, Mode, Count };
+
+	// Structures
+	struct Configuration
+	{
+		std::string pluginDirectory;
+		std::string moduleDirectory; // Contains the definitions of the console and controllers
+		std::string dataDirectory;   // Backup RAM and generated files are stored here
+		bool enableBackupRAMFiles = true;
+		bool enableThrottling = true;
+		std::function<IAudioOutput*(unsigned int channelCount, unsigned int samplesPerSec)> createAudioOutput;
+	};
+
+public:
+	// Constructors
+	EmulatorHost(const Configuration& configuration);
+
+	// Setup. If any of these fail, GetErrorMessage describes the problem. Shutdown saves backup RAM, so always call it.
+	bool Start();
+	void Shutdown();
+	const std::string& GetErrorMessage() const;
+
+	// ROM functions. Loading a ROM replaces the current one, and leaves the system stopped.
+	bool LoadROM(const std::string& path);
+	void UnloadROM();
+	bool IsROMLoaded() const;
+	const std::string& GetROMName() const;
+
+	// Region functions. The region is one of "U", "E", "J" or "JPAL". If it's empty, it's selected using the header of the ROM.
+	// This takes effect immediately.
+	void SetRegion(const std::string& region);
+	std::string GetActiveRegion() const;
+
+	// Execution functions
+	void Run();
+	void Stop();
+	bool IsRunning() const;
+	void SoftReset();
+	bool HardReset();
+	void SetThrottling(bool state);
+
+	// State functions
+	bool SaveState(const std::string& path);
+	bool LoadState(const std::string& path);
+
+	// Controller functions. Call SendButtonChanges regularly while the system is running. Changes which are made while it's
+	// stopped are sent when it runs again.
+	bool SetControllerType(unsigned int port, ControllerType type);
+	void SetButtonState(unsigned int port, Button button, bool pressed);
+	void SendButtonChanges();
+	static const char* GetButtonName(Button button);
+
+	// Access to the emulated system
+	ISystemGUIInterface& GetSystem() const;
+	IS315_5313& GetVDP() const;
+	std::vector<std::string> GetLogMessages() const;
+
+public:
+	// IGUIExtensionInterface functions
+	virtual unsigned int GetIGUIExtensionInterfaceVersion() const;
+	virtual IViewManager& GetViewManager() const;
+	virtual void* GetMainWindowHandle() const;
+	virtual bool CanModuleBeLoaded(const Marshal::In<std::wstring>& filePath) const;
+	virtual bool LoadModuleFromFile(const Marshal::In<std::wstring>& filePath);
+	virtual void UnloadModule(unsigned int moduleID);
+	virtual void UnloadAllModules();
+	virtual bool LoadAssembly(const Marshal::In<std::wstring>& filePath);
+	virtual bool GetGlobalPreference(const Marshal::In<std::wstring>& name, IHierarchicalStorageNode& node) const;
+	virtual void SetGlobalPreference(const Marshal::In<std::wstring>& name, const IHierarchicalStorageNode& node);
+	virtual void ClearGlobalPreference(const Marshal::In<std::wstring>& name);
+	virtual Marshal::Ret<std::wstring> GetGlobalPreferencePathModules() const;
+	virtual Marshal::Ret<std::wstring> GetGlobalPreferencePathSavestates() const;
+	virtual Marshal::Ret<std::wstring> GetGlobalPreferencePathPersistentState() const;
+	virtual Marshal::Ret<std::wstring> GetGlobalPreferencePathWorkspaces() const;
+	virtual Marshal::Ret<std::wstring> GetGlobalPreferencePathCaptures() const;
+	virtual Marshal::Ret<std::wstring> GetGlobalPreferencePathAssemblies() const;
+	virtual Marshal::Ret<std::wstring> GetGlobalPreferenceInitialSystem() const;
+	virtual Marshal::Ret<std::wstring> GetGlobalPreferenceInitialWorkspace() const;
+	virtual bool GetGlobalPreferenceEnableThrottling() const;
+	virtual bool GetGlobalPreferenceRunWhenProgramModuleLoaded() const;
+	virtual bool GetGlobalPreferenceEnablePersistentState() const;
+	virtual bool GetGlobalPreferenceLoadWorkspaceWithDebugState() const;
+	virtual bool GetGlobalPreferenceShowDebugConsole() const;
+	virtual bool SelectExistingFile(const Marshal::In<std::wstring>& selectionTypeString, const Marshal::In<std::wstring>& defaultExtension, const Marshal::In<std::wstring>& initialFilePath, const Marshal::In<std::wstring>& initialDirectory, bool scanIntoArchives, const Marshal::Out<std::wstring>& selectedFilePath) const;
+	virtual bool SelectNewFile(const Marshal::In<std::wstring>& selectionTypeString, const Marshal::In<std::wstring>& defaultExtension, const Marshal::In<std::wstring>& initialFilePath, const Marshal::In<std::wstring>& initialDirectory, const Marshal::Out<std::wstring>& selectedFilePath) const;
+	virtual Marshal::Ret<std::vector<std::wstring>> PathSplitElements(const Marshal::In<std::wstring>& path) const;
+	virtual Stream::IStream* OpenExistingFileForRead(const Marshal::In<std::wstring>& path) const;
+	virtual void DeleteFileStream(Stream::IStream* stream) const;
+	virtual IAudioOutput* CreateAudioOutput(unsigned int channelCount, unsigned int samplesPerSec);
+
+private:
+	// Structures
+	struct ControllerPort
+	{
+		ControllerType type = ControllerType::None;
+		unsigned int moduleID = 0;
+		bool pressed[(size_t)Button::Count] = {};
+		bool sent[(size_t)Button::Count] = {};
+	};
+
+private:
+	bool Fail(const std::string& message);
+	void* LoadPlugin(const std::string& name) const;
+	bool LoadDevicePlugin(const std::string& name);
+	bool LoadModule(const std::string& path, const std::wstring& portName, unsigned int& moduleID);
+	bool GetConsoleSetting(const std::wstring& name, unsigned int& settingID, ModuleSettingInfo& info) const;
+	bool SelectConsoleSettingOption(const std::wstring& name, const std::wstring& optionName);
+
+private:
+	Configuration _configuration;
+	mutable std::string _errorMessage;
+	ISystemGUIInterface* _system = nullptr;
+	IS315_5313* _vdp = nullptr;
+	unsigned int _consoleModuleID = 0;
+	unsigned int _romModuleID = 0;
+	std::string _romPath;
+	std::string _romName;
+	std::string _region;
+	std::string _romRegion;
+	ControllerPort _ports[ControllerPortCount];
+	bool _resendButtons = true;
+};
+
+#endif
