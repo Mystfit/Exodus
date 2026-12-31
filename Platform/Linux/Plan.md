@@ -8,8 +8,9 @@ This is a handover for whoever continues this work. It was written on 2026-12-31
 
 1. **A complete Linux version of Exodus**, with video, sound, controllers and the debugger. It uses SDL3 and Dear ImGui instead of
    another set of replacements for Windows functions.
-2. **A core with no user interface code** which that version, a libretro core and the test program can all share.
-3. **A libretro core**, for playing games in RetroArch and similar programs.
+2. **A core with no user interface code** which that version, a libretro core and the test program can all share. The debugger windows are shared
+   too, but separately.
+3. **A libretro core**, for playing games in RetroArch and similar programs, with the debugger as an option.
 4. Later, the same SDL3 version on macOS and Windows, once it has everything the current ones do.
 
 The Windows and macOS versions must keep working. Nothing here should change how they behave.
@@ -19,11 +20,11 @@ The Windows and macOS versions must keep working. Nothing here should change how
 | Stage | Work | Status |
 | --- | --- | --- |
 | 0 | Prove that the core runs on Linux | Done |
-| 1 | Core without Win32 | Done, except for the items left open below |
+| 1 | Core without Win32 | Done |
 | 2 | Playable SDL3 program | Written and tested with scripts. Needs playing with a real window, speakers and gamepad. |
 | 3 | Debugger windows | Done, including everything else the Windows version offers. Needs using on a real project. |
 | 4 | Run exactly one frame | Done |
-| 5 | Libretro core | Not started |
+| 5 | Libretro core | Step 1 of 3 done |
 | 6 | Save states in memory | Not started |
 | 7 | Speed, memory and accuracy | Not started |
 | 8 | Move macOS and Windows to the SDL3 version | Not started. Ask the owner first. |
@@ -34,7 +35,7 @@ The Windows and macOS versions must keep working. Nothing here should change how
 | --- | --- |
 | SDL3 and Dear ImGui | **Chosen.** SDL3 covers windows, input, controllers and sound on all three systems. ImGui draws the debugger windows inside one main window, so it doesn't depend on placing separate windows, which Wayland doesn't allow. Both have permissive licences. |
 | Replace the Win32 calls again | Rejected. The macOS layer took a lot of code, and Linux would need its own version of all of it. |
-| Only libretro | Rejected as the main version, because it has no way to show the debugger. It's still planned as a second one. |
+| Only libretro | Rejected as the main version. A core can show the debugger, but without windows for choosing files, a clipboard, or its own keys, and the text is scaled with the picture. It's still planned as a second one. |
 | Qt | Rejected. It could work, but it's a much larger dependency, and every view would still need rewriting. |
 | Wine | Rejected. That runs the Windows version, and doesn't give us a Linux one. |
 
@@ -78,17 +79,8 @@ now use standard C++ everywhere.
 - [x] Loading modules no longer depends on the locale when `EXODUS_NO_WIN32` is defined.
 - [x] The linker rejects unresolved symbols, and nothing comes from `Platform/MacOS`.
 
-These were part of the original plan for this stage, but the SDL3 version doesn't need them. The libretro core does, so do them
-before stage 5:
-
-- [ ] Link the system and devices into one library. Things to watch for:
-  - `ExecuteTime`, `EffectiveAddress`, `NEG` and `NOP` are defined by both the M68000 and Z80 plugins. Linking them together would
-    silently mix them up. Put each device in its own namespace.
-  - Every plugin exports `GetDeviceEntry` and `GetInterfaceVersion`. `Exodus/main.cpp` has code for static linking, but it's out of
-    date and refers to functions which no longer exist.
-- [ ] Embed `Sega Mega Drive 1600.xml` and the controller modules, and load ROMs from memory. `EmulatorHost` writes a
-      module file for each ROM at the moment.
-- [ ] Remove the image libraries from the core. The VDP and `System` still use them for screenshots.
+The rest of the original plan for this stage was to link everything into one library, load games from memory, and remove the image libraries,
+because the libretro core seemed to need that. Stage 5 explains why it doesn't.
 
 **Checked:** four test ROMs (1, 3, 4 and 5) give the same pictures as before, at three different lengths. The original Linux build, which used the
 macOS compatibility layer, still builds from the changed source and gives the same pictures too. A generated ROM plays 440 Hz on each
@@ -235,21 +227,61 @@ version is better. If speed becomes a problem in stage 5, measure this again.
 
 ## Stage 5: libretro core
 
+The core of the emulator should hardly change for this. Devices shouldn't know what uses them, so nothing about libretro or frames belongs in
+`System` or `Devices`. **Ask the owner before any other change to them.**
+
+What an experiment showed on 2027-01-01, with a prototype which wasn't kept:
+
+- **One library works without changing the source.** The M68000 and Z80 plugins both define `ExecuteTime`, `EffectiveAddress`, `NEG` and `NOP`,
+  and every plugin exports `GetDeviceEntry` and `GetInterfaceVersion`. Renaming those with compiler definitions for each plugin was enough. ROMs 1, 3, 4
+  and 5 gave the same pictures. Namespaces would be cleaner, but would touch up to 170 files.
+- **Files can come from memory.** The system opens ROMs and modules with `IGUIExtensionInterface::OpenExistingFileForRead`, which the host
+  implements.
+- **It can be loaded again.** After `EmulatorHost::Shutdown`, every thread stopped, and six cycles didn't use more memory. Exiting normally didn't
+  hang in ten attempts, although it had before.
+- **The debugger works in a core.** The existing windows were drawn into libretro's picture, and used through its mouse and keyboard. RetroArch
+  loaded it, ran 300 frames and unloaded it.
+- **A core can't use SDL.** RetroArch loads SDL2, which has functions with the same names as SDL3. The prototype called the wrong ones and
+  crashed until it was isolated.
+
+### Step 1: separate the debugger windows from SDL
+
+- [x] `Platform/Debugger` has the windows. They use `IDebuggerPlatform` for textures, choosing files and showing errors, and ImGui for
+      everything else. `Platform/SDL/DebuggerPlatform` implements it for the application.
+- [x] `Platform/Common/Picture` copies the picture from the VDP, for any program to draw.
+
+**Checked:** the application draws exactly the same pixels as before, with 41 debugger windows open, after running 40 frames, setting a breakpoint,
+stepping, and choosing a pixel of the picture.
+
+### Step 2: a core for playing games
+
 - [ ] Use `libretro.h` from libretro-common, which has a permissive licence.
+- [ ] Build everything into one library, as above.
 - [ ] `retro_run`: read input, run one frame, send the picture and that frame's audio. Video is XRGB8888. The width can change
       between 256 and 320 during a frame, and interlaced frames and borders need a decision.
 - [ ] Audio: the YM2612 (stereo) and SN76489 (mono) each have their own 48kHz `IAudioOutput`. Mix them into one, and send the right
       number of samples for each frame.
 - [ ] Input: 3 and 6 button controllers, using the existing modules.
 - [ ] Region, from the ROM header with an option to override it. PAL needs `retro_get_system_av_info` to report 50 fps.
-- [ ] Work RAM and backup RAM through `retro_get_memory_data`. The ROM loader extension shows how backup RAM is mapped.
-- [ ] `retro_unload_game` and `retro_deinit` must stop every thread. The core may be loaded again in the same process, so static objects
-      must be safe to reuse. At the moment, exiting normally can hang, because a static object is destroyed while a thread is still
-      using it. The test program avoids that with `_exit`, which a library can't do.
+- [ ] Work RAM and backup RAM through `retro_get_memory_data`. The host can copy them before and after each frame.
+- [ ] Normal save states. `System::SaveState` only writes to a file, so separate making the state from writing it. That would be the only change to the
+      system. Rewind, run-ahead and netplay need stage 6.
 - [ ] Build files and an `.info` file. Ask the owner before submitting anything to the libretro project.
 
 **Done when:** games run in RetroArch for 30 minutes with no audio dropouts, and a ROM can be loaded and unloaded 20 times without a
 crash or growing memory use.
+
+### Step 3: the debugger in that core
+
+This is an option, which is off by default. The SDL3 application stays the main debugger, because it has windows for choosing files, sharp text, and
+its own keys.
+
+- [ ] Draw with OpenGL, using `RETRO_ENVIRONMENT_SET_HW_RENDER`. Without a graphics card, three windows took 18ms of each 16.7ms frame at
+      1280x720. With no windows open, drawing took 2ms.
+- [ ] An `IDebuggerPlatform` without windows for choosing files, as libretro has none. Use a fixed folder.
+- [ ] `Debugger` runs the system freely when the user chooses Run or steps. `retro_run` has to take over from that, and keep drawing while the
+      console is stopped.
+- [ ] Explain that RetroArch's Game Focus mode is needed for the keys.
 
 ## Stage 6: save states in memory
 
@@ -298,8 +330,8 @@ testing on a real machine, so agree the timing with the owner first.
 
 ## Handover
 
-- **Last worked on:** the comparison with the Windows version, in stage 3.
-- **Next:** stage 5. `RunFrame` is what `retro_run` needs. Also debug a project with the real window.
+- **Last worked on:** stage 5, step 1.
+- **Next:** stage 5, step 2. `RunFrame` is what `retro_run` needs. Also debug a project with the real window.
 - **Not checked:** that Windows and macOS still build. Stages 1 to 4 changed shared code, so build both before merging. On Linux, the shared
   and user interface source passes a syntax check against the macOS headers, apart from five files which failed before too. Nothing has
   been compiled with Visual Studio.

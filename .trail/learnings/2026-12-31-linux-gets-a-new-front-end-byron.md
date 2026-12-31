@@ -3,7 +3,7 @@ title: Linux gets a new front end on SDL3 and Dear ImGui instead of another set 
 author: Byron
 date: 2026-12-31
 branch: linux-support
-cost: { minutes: 86, tokens: 1341102 }
+cost: { minutes: 147, tokens: 1559099 }
 id: l-fbb20427
 scope: repo
 status: active
@@ -44,6 +44,11 @@ touches:
 - The boot ROM stays off until the user chooses a file, because the console otherwise runs empty memory and shows nothing.
 
 In the code: `Platform/Common/EmulatorHost.cpp` (`SaveBreakpoints`, `ApplyBootROMMode`), `Platform/SDL/Main.cpp`, `Platform/SDL/StateSlots.cpp`, and the comparison table in `Platform/Linux/Plan.md`.
+- The debugger windows don't use SDL, because a libretro core can show the same windows and the user wants debugging wherever Exodus runs. The SDL application stays the main debugger, because libretro has no windows for choosing files, no clipboard, and scales the text.
+- The libretro core must hardly change the emulator's core, because the Exodus design philosophy says devices shouldn't know what uses them. The owner wants to discuss any larger change first.
+- One library is made by renaming clashing names in the build and not with namespaces, because those would touch up to 170 files while the fix branches still wait for review.
+
+In the code: `Platform/Debugger/IDebuggerPlatform.h`, `Platform/SDL/DebuggerPlatform.cpp`, `Platform/Common/Picture.cpp`, stage 5 of `Platform/Linux/Plan.md`.
 
 ## Tried and ruled out
 - Libretro as the only front end: it has no way to show the debugger.
@@ -56,6 +61,8 @@ In the code: `Platform/Common/EmulatorHost.cpp` (`SaveBreakpoints`, `ApplyBootRO
 - Blaming thread restarts in general for sprites which went missing after stopping. A restarted DMA thread ran at once with the length of the previous timeslice, and render threads threw away queued timeslices when told to stop.
 - Copying the YM2612 envelope picture from Windows: it was never available there, because its menu item is commented out in `Extensions/YM2612Menus/DebugMenuHandler.cpp`.
 - Loading XML states with the existing loader: it could never work on any system, because `System::SaveState` names the memory files after the state and `System::LoadState` in `System/System.cpp` looked for them without that name. The loader was changed, as existing files already use the longer names.
+- SDL3 inside a core: RetroArch loads SDL2, which has functions with the same names, so the core called the wrong library and crashed in `retro_load_game`. Loading it with `RTLD_DEEPBIND` avoided that, but only as an experiment.
+- Drawing the windows without a graphics card: three windows took 18ms a frame at 1280x720, which is longer than a frame, so the core needs OpenGL.
 
 ## Watch out
 - `YM2612` and `SN76489` open their audio stream in the constructor, before the system interface is set. The host's output has to be connected in `BuildDevice`.
@@ -69,3 +76,5 @@ In the code: `Platform/Common/EmulatorHost.cpp` (`SaveBreakpoints`, `ApplyBootRO
 - The TMSS setting in `Sega Mega Drive 1600.xml` reports a boot ROM option as selected at the start, but it has no effect until the option is changed, so don't trust the reported value.
 - `S315_5313::GetScreenshot` must read the plane being displayed. The drawing plane is only half finished, so states got pictures which mixed two frames.
 - In scripted tests, move the pointer before clicking. A click without a move first selects a row in ImGui but doesn't focus its window, which looks like a bug in the shortcut keys.
+- `IDebuggerPlatform::Update` must run after `Debugger::UpdateDevices`, because the functions for chosen files look up devices, and the old pointers aren't valid after a ROM changes.
+- To compare two builds of the application, set `RunWhenOpened` to 0 and use Shift+F3. Pausing a running game stops in a different place each time.

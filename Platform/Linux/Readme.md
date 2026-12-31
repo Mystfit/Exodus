@@ -117,7 +117,9 @@ When running freely it usually stops a few frames late. It doesn't save backup R
 | --- | --- |
 | `CMakeLists.txt` | The build. It's separate from the one in the root, which is for macOS |
 | `../Common/EmulatorHost` | Loads the plugins, console, controllers and ROM, and provides the interfaces the system expects from its user interface. It doesn't use SDL, so every program shares it. |
-| `../SDL` | The application: window, sound, input, settings and menus. `Debugger` manages the debugger windows, which are in the files ending in `Windows`. |
+| `../Common/Picture`, `../Common/Settings` | Copy the picture from the VDP, and keep settings in a file |
+| `../Debugger` | The debugger windows. `Debugger` manages them, and they're in the files ending in `Window` or `Windows`. They don't use SDL: what they need from the program is in `IDebuggerPlatform`. |
+| `../SDL` | The application: window, sound, input and menus |
 | `Headless/Main.cpp` | The program without a window |
 | `Tests/HostTest.cpp` | Checks controllers, regions, resets, states, backup RAM, ZIP files and the boot ROM, using ROMs which it generates |
 | `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints, debugger states and the trace |
