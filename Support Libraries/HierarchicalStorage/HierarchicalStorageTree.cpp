@@ -1,6 +1,19 @@
 #include "HierarchicalStorageTree.h"
 #include <sstream>
 
+#ifdef EXODUS_NO_WIN32
+//----------------------------------------------------------------------------------------------------------------------
+// The standard functions which classify characters depend on the locale of the process. With the default locale, only ASCII
+// characters are considered to be printable. The locale belongs to the host, so we can't rely on it here.
+static bool IsPrintableCharacter(wchar_t character)
+{
+	unsigned int code = (unsigned int)character;
+	bool isControl = (code < 0x20) || ((code >= 0x7F) && (code <= 0x9F));
+	bool isWhitespaceOtherThanSpace = (code == 0x1680) || ((code >= 0x2000) && (code <= 0x200A)) || (code == 0x2028) || (code == 0x2029) || (code == 0x205F) || (code == 0x3000);
+	return !isControl && !isWhitespaceOtherThanSpace;
+}
+#endif
+
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
@@ -253,7 +266,12 @@ void XMLCALL HierarchicalStorageTree::LoadData(void *userData, const XML_Char *s
 		// characters with the exception of space. Both halves of a surrogate pair are retained, as they can't be
 		// classified separately.
 		bool isSurrogate = ((text[i] & 0xF800) == 0xD800);
-		if (isSurrogate || ((iswprint(text[i]) != 0) && ((iswspace(text[i]) == 0) || (text[i] == L' '))))
+#ifndef EXODUS_NO_WIN32
+		bool isIncluded = (iswprint(text[i]) != 0) && ((iswspace(text[i]) == 0) || (text[i] == L' '));
+#else
+		bool isIncluded = IsPrintableCharacter(text[i]);
+#endif
+		if (isSurrogate || isIncluded)
 		{
 			data.push_back(text[i]);
 		}
