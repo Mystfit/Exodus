@@ -2,7 +2,7 @@
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
 ExecutionManager::ExecutionManager()
-:_deviceCount(0), _activeDeviceCount(0), _suspendDeviceCount(0), _transientDeviceCount(0)
+:_deviceCount(0), _activeDeviceCount(0), _suspendDeviceCount(0), _transientDeviceCount(0), _executingThreadCount(0), _suspendedThreadCount(0)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -177,11 +177,11 @@ void ExecutionManager::ExecuteTimeslice(double nanoseconds)
 	EnableTimesliceExecutionSuspend();
 
 	// Start all devices executing the new timeslice
-	std::atomic<unsigned int> executingThreadCount(_activeDeviceCount);
-	std::atomic<unsigned int> suspendedThreadCount(0);
+	_executingThreadCount = _activeDeviceCount;
+	_suspendedThreadCount = 0;
 	for (unsigned int i = 0; i < _activeDeviceCount; ++i)
 	{
-		_activeDeviceArray[i]->BeginExecuteTimeslice(nanoseconds, &executingThreadCount, &suspendedThreadCount, this);
+		_activeDeviceArray[i]->BeginExecuteTimeslice(nanoseconds, &_executingThreadCount, &_suspendedThreadCount, this);
 	}
 
 	// Wait for all devices to finish executing the timeslice

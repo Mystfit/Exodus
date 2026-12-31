@@ -55,6 +55,11 @@ private:
 	std::vector<DeviceContext*> _transientDeviceArray;
 	std::vector<unsigned int> _nextTimesliceContextValues;
 	std::vector<double> _nextTimesliceValues;
+
+	// Note that these can't be local to ExecuteTimeslice. A worker thread checks them after
+	// it has flagged its timeslice as completed, so ExecuteTimeslice may have returned by then.
+	std::atomic<unsigned int> _executingThreadCount;
+	std::atomic<unsigned int> _suspendedThreadCount;
 };
 
 #include "ExecutionManager.inl"
