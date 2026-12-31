@@ -464,6 +464,17 @@ void S315_5313::Initialize()
 	_renderLayerAVscrollMappingDisplacement = 0;
 	_renderLayerBVscrollMappingDisplacement = 0;
 	_currentRenderPosOnScreen = false;
+	_renderSpriteDisplayCacheEntryCount = 0;
+	_renderSpriteDisplayCacheCurrentIndex = 0;
+	_renderSpriteSearchComplete = false;
+	_renderSpriteOverflow = false;
+	_renderSpriteNextAttributeTableEntryToRead = 0;
+	_renderSpriteDisplayCellCacheEntryCount = 0;
+	_renderSpriteDisplayCellCacheCurrentIndex = 0;
+	_renderSpriteDotOverflow = false;
+	_renderSpriteDotOverflowPreviousLine = false;
+	_renderSpriteMaskActive = false;
+	_renderSpriteCollision = false;
 
 	// Additional render buffers
 	for (unsigned int i = 0; i < maxSpriteDisplayCellCacheSize; ++i)
