@@ -4,7 +4,9 @@
 #include "Debugger.h"
 #include "Input.h"
 #include "Settings.h"
+#include "StateSlots.h"
 #include "VideoOutput.h"
+#include "DataConversion/DataConversion.pkg"
 #include <SDL3/SDL.h>
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -19,8 +21,8 @@
 #include <unistd.h>
 
 static const char* const ApplicationName = "Exodus";
+static const char* const ApplicationVersion = "2.1";
 static const size_t MaximumRecentROMs = 10;
-static const int StateSlotCount = 10;
 
 class Application
 {
@@ -37,7 +39,10 @@ private:
 	// User interface
 	void DrawMenus();
 	void DrawControlsWindow();
-	void DrawLogWindow();
+	void DrawPreferencesWindow();
+	void DrawAboutWindow();
+	void DrawArchiveWindow();
+	void DrawBootROMMenu();
 	void DrawMessage();
 	void ShowMessage(const std::string& message);
 
@@ -47,13 +52,18 @@ private:
 	void CloseROM();
 	void SetPaused(bool state);
 	void RunFrame();
-	void SaveState();
-	void LoadState();
-	void SelectStateSlot(int slot);
+	void SaveState(bool debuggerState);
+	void LoadState(bool debuggerState);
+	void ChooseStateFile(bool save, bool debuggerState);
+	void SetLimitSpeed(bool state);
+	void SetBootROM(const std::string& path);
 	void Reset(bool hard);
 	void SaveScreenshot();
 	void SetFullScreen(bool state);
-	std::string GetStatePath(int slot) const;
+	void LoadFolders();
+	std::string GetBreakpointsPath() const;
+	void SaveBreakpoints();
+	void LoadBreakpoints();
 	static void SDLCALL ROMChosen(void* application, const char* const* files, int filter);
 
 private:
@@ -68,6 +78,8 @@ private:
 	std::unique_ptr<Debugger> _debugger;
 	Input _input;
 	std::vector<std::string> _recentROMs;
+	std::vector<std::string> _archiveROMs;
+	StateSlots _states;
 
 	bool _quit = false;
 	bool _fullScreen = false;
@@ -77,10 +89,14 @@ private:
 	bool _wholeMultiples = false;
 	bool _smooth = false;
 	bool _showControls = false;
-	bool _showLog = false;
+	bool _showPreferences = false;
+	bool _showAbout = false;
+	bool _runWhenOpened = true;
+	bool _loadLayoutWithDebuggerState = false;
 	int _volume = 100;
-	int _stateSlot = 0;
+	int _bootROMMode = 0;
 	std::string _region;
+	std::string _screenshotDirectory;
 
 	std::string _message;
 	Uint64 _messageEndTime = 0;
@@ -88,6 +104,13 @@ private:
 	unsigned int _speedFrameCount = 0;
 	double _framesPerSecond = 0;
 };
+
+// The folders which can be changed
+struct Folder { const char* setting; const char* name; const char* defaultName; };
+static const Folder StateFolder = {"StateDirectory", "States", "States"};
+static const Folder BackupRAMFolder = {"BackupRAMDirectory", "Backup RAM", "PersistentState"};
+static const Folder ScreenshotFolder = {"ScreenshotDirectory", "Screenshots", "Screenshots"};
+static const Folder CaptureFolder = {"CaptureDirectory", "Recordings and traces", "Captures"};
 
 //----------------------------------------------------------------------------------------------------------------------
 // Setup
@@ -128,6 +151,10 @@ bool Application::Start()
 	_smooth = (_settings->GetInt("Smooth", 0) != 0);
 	_volume = std::clamp(_settings->GetInt("Volume", 100), 0, 100);
 	_region = _settings->Get("Region");
+	_runWhenOpened = (_settings->GetInt("RunWhenOpened", 1) != 0);
+	_loadLayoutWithDebuggerState = (_settings->GetInt("LoadLayoutWithDebuggerState", 0) != 0);
+	_bootROMMode = std::clamp(_settings->GetInt("BootROMMode", 0), 0, (int)EmulatorHost::BootROMMode::WithLockout);
+	LoadFolders();
 	for (size_t i = 0; i < MaximumRecentROMs; ++i)
 	{
 		std::string path = _settings->Get("RecentROM" + std::to_string(i));
@@ -167,6 +194,9 @@ bool Application::Start()
 	configuration.pluginDirectory = std::string(SDL_GetBasePath()) + "plugins";
 	configuration.moduleDirectory = std::string(SDL_GetBasePath()) + "Modules";
 	configuration.dataDirectory = _dataDirectory;
+	configuration.backupRAMDirectory = _settings->Get(BackupRAMFolder.setting);
+	configuration.captureDirectory = _settings->Get(CaptureFolder.setting);
+	configuration.enableBackupRAMFiles = (_settings->GetInt("BackupRAMFiles", 1) != 0);
 	configuration.enableThrottling = _limitSpeed;
 	configuration.createAudioOutput = [](unsigned int channelCount, unsigned int samplesPerSec) { return new AudioOutput(channelCount, samplesPerSec); };
 	_host.reset(new EmulatorHost(configuration));
@@ -182,6 +212,12 @@ bool Application::Start()
 		return false;
 	}
 	_host->SetRegion(_region);
+	_host->SetBootROMMode((EmulatorHost::BootROMMode)_bootROMMode);
+	std::string bootROMPath = _settings->Get("BootROM");
+	if (!bootROMPath.empty() && !_host->SetBootROM(bootROMPath))
+	{
+		ShowMessage(_host->GetErrorMessage());
+	}
 	_debugger.reset(new Debugger(*_host, _window, _renderer, *_video));
 	_debugger->LoadSettings(*_settings);
 	return true;
@@ -193,6 +229,7 @@ void Application::Shutdown()
 	// This saves backup RAM, so do it first
 	if (_host != nullptr)
 	{
+		SaveBreakpoints();
 		_host->Shutdown();
 	}
 	if (_window != nullptr)
@@ -217,6 +254,9 @@ void Application::Shutdown()
 		_settings->SetInt("Smooth", _smooth);
 		_settings->SetInt("Volume", _volume);
 		_settings->Set("Region", _region);
+		_settings->SetInt("RunWhenOpened", _runWhenOpened);
+		_settings->SetInt("LoadLayoutWithDebuggerState", _loadLayoutWithDebuggerState);
+		_settings->SetInt("BootROMMode", _bootROMMode);
 		for (size_t i = 0; i < MaximumRecentROMs; ++i)
 		{
 			_settings->Set("RecentROM" + std::to_string(i), (i < _recentROMs.size())? _recentROMs[i]: "");
@@ -343,6 +383,12 @@ void Application::HandleEvent(const SDL_Event& event)
 void Application::HandleKeyDown(const SDL_KeyboardEvent& key)
 {
 	bool control = ((key.mod & SDL_KMOD_CTRL) != 0);
+	bool shift = ((key.mod & SDL_KMOD_SHIFT) != 0);
+	if (control && (key.key >= SDLK_0) && (key.key <= SDLK_9))
+	{
+		_states.Select((int)(key.key - SDLK_0));
+		return;
+	}
 	switch (key.key)
 	{
 	case SDLK_O:
@@ -357,11 +403,17 @@ void Application::HandleKeyDown(const SDL_KeyboardEvent& key)
 			_quit = true;
 		}
 		break;
+	case SDLK_W:
+		if (control)
+		{
+			_debugger->ChooseLayout(false);
+		}
+		break;
 	case SDLK_F2:
 		SetPaused(true);
 		break;
 	case SDLK_F3:
-		if ((key.mod & SDL_KMOD_SHIFT) != 0)
+		if (shift)
 		{
 			RunFrame();
 		}
@@ -378,16 +430,34 @@ void Application::HandleKeyDown(const SDL_KeyboardEvent& key)
 		}
 		break;
 	case SDLK_F5:
-		SaveState();
+		if (shift)
+		{
+			ChooseStateFile(true, control);
+		}
+		else
+		{
+			SaveState(control);
+		}
 		break;
 	case SDLK_F6:
-		SelectStateSlot(_stateSlot - 1);
+		_states.Select(_states.GetSelected() - 1);
 		break;
 	case SDLK_F7:
-		SelectStateSlot(_stateSlot + 1);
+		_states.Select(_states.GetSelected() + 1);
 		break;
 	case SDLK_F8:
-		LoadState();
+		if (shift)
+		{
+			ChooseStateFile(false, control);
+		}
+		else
+		{
+			LoadState(control);
+		}
+		break;
+	case SDLK_F9:
+		SetLimitSpeed(!_limitSpeed);
+		ShowMessage(_limitSpeed? "The speed is limited": "The speed isn't limited");
 		break;
 	case SDLK_F11:
 		SetFullScreen(!_fullScreen);
@@ -399,7 +469,8 @@ void Application::HandleKeyDown(const SDL_KeyboardEvent& key)
 		SetFullScreen(false);
 		break;
 	case SDLK_TAB:
-		if ((key.mod & SDL_KMOD_ALT) == 0)
+		// Leave Alt+Tab to the desktop. Ctrl+Tab changes window.
+		if (((key.mod & SDL_KMOD_ALT) == 0) && !control)
 		{
 			_fastForward = true;
 			_host->SetThrottling(false);
@@ -428,13 +499,21 @@ void SDLCALL Application::ROMChosen(void* application, const char* const* files,
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+// ROMs in archives have the path of the archive, then '|', then their name
+static std::string GetFilePath(const std::string& romPath)
+{
+	return SDL_GetPathInfo(romPath.c_str(), nullptr)? romPath: romPath.substr(0, romPath.find('|'));
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 void Application::ChooseROM()
 {
-	static const SDL_DialogFileFilter filters[] = {{"Mega Drive ROMs", "bin;gen;md"}, {"All files", "*"}};
+	static const SDL_DialogFileFilter filters[] = {{"Mega Drive ROMs", "bin;gen;md;zip"}, {"All files", "*"}};
 	std::string directory;
 	if (!_recentROMs.empty())
 	{
-		directory = _recentROMs.front().substr(0, _recentROMs.front().find_last_of('/') + 1);
+		std::string path = GetFilePath(_recentROMs.front());
+		directory = path.substr(0, path.find_last_of('/') + 1);
 	}
 	SDL_ShowOpenFileDialog(ROMChosen, this, _window, filters, SDL_arraysize(filters), directory.empty()? nullptr: directory.c_str(), false);
 }
@@ -442,11 +521,33 @@ void Application::ChooseROM()
 //----------------------------------------------------------------------------------------------------------------------
 void Application::OpenROM(const std::string& path)
 {
+	// Find the ROM first if this is an archive
+	if ((path.size() > 4) && (SDL_strcasecmp(path.c_str() + path.size() - 4, ".zip") == 0))
+	{
+		std::vector<std::string> romPaths;
+		if (!_host->FindROMsInArchive(path, romPaths))
+		{
+			ShowMessage(_host->GetErrorMessage());
+		}
+		else if (romPaths.size() == 1)
+		{
+			OpenROM(romPaths.front());
+		}
+		else
+		{
+			_archiveROMs = romPaths;
+		}
+		return;
+	}
+
+	// Each ROM has its own breakpoints. Keep them if it's the same one, as they may have changed since they were saved.
+	std::string previousName = _host->GetROMName();
+	SaveBreakpoints();
 	if (!_host->LoadROM(path))
 	{
 		ShowMessage(_host->GetErrorMessage());
 		std::vector<std::string>::iterator entry = std::find(_recentROMs.begin(), _recentROMs.end(), path);
-		if ((entry != _recentROMs.end()) && !SDL_GetPathInfo(path.c_str(), nullptr))
+		if ((entry != _recentROMs.end()) && !SDL_GetPathInfo(GetFilePath(path).c_str(), nullptr))
 		{
 			_recentROMs.erase(entry);
 		}
@@ -462,12 +563,20 @@ void Application::OpenROM(const std::string& path)
 	_recentROMs.insert(_recentROMs.begin(), path);
 	_recentROMs.resize(std::min(_recentROMs.size(), MaximumRecentROMs));
 	SDL_SetWindowTitle(_window, (_host->GetROMName() + " - " + ApplicationName).c_str());
-	_host->Run();
+	if (_host->GetROMName() != previousName)
+	{
+		LoadBreakpoints();
+	}
+	if (_runWhenOpened)
+	{
+		_host->Run();
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 void Application::CloseROM()
 {
+	SaveBreakpoints();
 	_host->UnloadROM();
 	_video->Clear();
 	SDL_SetWindowTitle(_window, ApplicationName);
@@ -518,41 +627,137 @@ void Application::Reset(bool hard)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-std::string Application::GetStatePath(int slot) const
+// The names of ROMs are unique enough, as states and backup RAM use them too
+std::string Application::GetBreakpointsPath() const
 {
-	return _dataDirectory + "/States/" + _host->GetROMName() + "." + std::to_string(slot) + ".zip";
+	return _dataDirectory + "/Breakpoints/" + _host->GetROMName() + ".xml";
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void Application::SelectStateSlot(int slot)
+void Application::SaveBreakpoints()
 {
-	_stateSlot = (slot + StateSlotCount) % StateSlotCount;
-	ShowMessage("State slot " + std::to_string(_stateSlot));
-}
-
-//----------------------------------------------------------------------------------------------------------------------
-void Application::SaveState()
-{
-	if (_host->IsROMLoaded())
+	if (_host->IsROMLoaded() && !_host->SaveBreakpoints(GetBreakpointsPath()))
 	{
-		ShowMessage(_host->SaveState(GetStatePath(_stateSlot))? ("Saved state " + std::to_string(_stateSlot)): _host->GetErrorMessage());
+		ShowMessage(_host->GetErrorMessage());
 	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void Application::LoadState()
+void Application::LoadBreakpoints()
+{
+	if (!_host->LoadBreakpoints(GetBreakpointsPath()))
+	{
+		ShowMessage(_host->GetErrorMessage());
+		return;
+	}
+
+	// Otherwise it wouldn't be clear why the game stops
+	size_t count = 0;
+	std::vector<IProcessor*> processors = _host->GetProcessors();
+	for (IProcessor* processor : processors)
+	{
+		count += processor->GetBreakpointList().Get().size() + processor->GetWatchpointList().Get().size();
+	}
+	if (count > 0)
+	{
+		ShowMessage("This ROM has " + std::to_string(count) + ((count == 1)? " breakpoint": " breakpoints"));
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Application::SaveState(bool debuggerState)
 {
 	if (!_host->IsROMLoaded())
 	{
 		return;
 	}
-	std::string path = GetStatePath(_stateSlot);
-	if (!SDL_GetPathInfo(path.c_str(), nullptr))
+	bool saved = _host->SaveState(debuggerState? _states.GetDebuggerStatePath(*_host): _states.GetStatePath(*_host), debuggerState);
+	if (!saved)
 	{
-		ShowMessage("There's no state in slot " + std::to_string(_stateSlot));
+		ShowMessage(_host->GetErrorMessage());
+	}
+	else if (debuggerState && !_debugger->SaveLayout(_states.GetLayoutPath(*_host)))
+	{
+		ShowMessage("Could not save the layout");
+	}
+	else
+	{
+		ShowMessage((debuggerState? "Saved debugger state ": "Saved state ") + std::to_string(_states.GetSelected()));
+	}
+	_states.Select(_states.GetSelected());
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Application::LoadState(bool debuggerState)
+{
+	if (!_host->IsROMLoaded())
+	{
 		return;
 	}
-	ShowMessage(_host->LoadState(path)? ("Loaded state " + std::to_string(_stateSlot)): _host->GetErrorMessage());
+	std::string name = (debuggerState? "debugger state": "state");
+	std::string slot = std::to_string(_states.GetSelected());
+	std::string path = debuggerState? _states.GetDebuggerStatePath(*_host): _states.GetStatePath(*_host);
+	if (!SDL_GetPathInfo(path.c_str(), nullptr))
+	{
+		ShowMessage("There's no " + name + " in slot " + slot);
+		return;
+	}
+	if (!_host->LoadState(path, debuggerState))
+	{
+		ShowMessage(_host->GetErrorMessage());
+		return;
+	}
+	if (debuggerState && _loadLayoutWithDebuggerState)
+	{
+		_debugger->LoadLayout(_states.GetLayoutPath(*_host));
+	}
+	ShowMessage("Loaded " + name + " " + slot);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Application::ChooseStateFile(bool save, bool debuggerState)
+{
+	if (!_host->IsROMLoaded())
+	{
+		return;
+	}
+	static const std::vector<Debugger::FileFilter> filters = {{"States", "zip;exs;xml"}, {"All files", "*"}};
+	_debugger->ChooseFile(save, filters, _states.GetDirectory() + "/", [this, save, debuggerState](const std::string& chosenPath)
+	{
+		if (!_host->IsROMLoaded())
+		{
+			return;
+		}
+		std::string path = save? Debugger::AddExtension(chosenPath, ".zip"): chosenPath;
+		bool result = save? _host->SaveState(path, debuggerState): _host->LoadState(path, debuggerState);
+		ShowMessage(result? ((save? "Saved ": "Loaded ") + path): _host->GetErrorMessage());
+	});
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Application::SetLimitSpeed(bool state)
+{
+	_limitSpeed = state;
+	_host->SetThrottling(_limitSpeed);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Application::SetBootROM(const std::string& path)
+{
+	if (!_host->SetBootROM(path))
+	{
+		ShowMessage(_host->GetErrorMessage());
+		return;
+	}
+	_settings->Set("BootROM", path);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Application::LoadFolders()
+{
+	auto getPath = [&](const Folder& folder) { std::string path = _settings->Get(folder.setting); return path.empty()? (_dataDirectory + "/" + folder.defaultName): path; };
+	_states.SetDirectory(getPath(StateFolder));
+	_screenshotDirectory = getPath(ScreenshotFolder);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -568,9 +773,8 @@ void Application::SaveScreenshot()
 	SDL_TimeToDateTime(now, &time, true);
 	char name[64];
 	snprintf(name, sizeof(name), " %04d-%02d-%02d %02d.%02d.%02d.%03d.png", time.year, time.month, time.day, time.hour, time.minute, time.second, time.nanosecond / 1000000);
-	std::string directory = _dataDirectory + "/Screenshots";
-	std::string path = directory + "/" + _host->GetROMName() + name;
-	bool saved = SDL_CreateDirectory(directory.c_str()) && _video->SaveImage(path);
+	std::string path = _screenshotDirectory + "/" + _host->GetROMName() + name;
+	bool saved = SDL_CreateDirectory(_screenshotDirectory.c_str()) && _video->SaveImage(path);
 	ShowMessage(saved? ("Saved " + path): "Could not save the screenshot");
 }
 
@@ -607,6 +811,7 @@ void Application::DrawFrame()
 		_speedStartTime = time;
 	}
 
+	_debugger->ApplyLayout();
 	ImGui_ImplSDLRenderer3_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
 	ImGui::NewFrame();
@@ -625,9 +830,18 @@ void Application::DrawFrame()
 	{
 		_input.StopChoosing();
 	}
-	if (_showLog)
+	if (_showPreferences)
 	{
-		DrawLogWindow();
+		DrawPreferencesWindow();
+	}
+	if (_showAbout)
+	{
+		DrawAboutWindow();
+	}
+	DrawArchiveWindow();
+	if (_host->IsROMLoaded())
+	{
+		_states.DrawSlots(*_host, _renderer);
 	}
 	DrawMessage();
 
@@ -683,7 +897,7 @@ void Application::DrawMenus()
 			{
 				const std::string& path = _recentROMs[i];
 				ImGui::PushID((int)i);
-				if (ImGui::MenuItem(path.substr(path.find_last_of('/') + 1).c_str()))
+				if (ImGui::MenuItem(path.substr(path.find_last_of("/|") + 1).c_str()))
 				{
 					selectedPath = path;
 				}
@@ -707,36 +921,45 @@ void Application::DrawMenus()
 		ImGui::Separator();
 		if (ImGui::MenuItem("Save State", "F5", false, loaded))
 		{
-			SaveState();
+			SaveState(false);
 		}
 		if (ImGui::MenuItem("Load State", "F8", false, loaded))
 		{
-			LoadState();
+			LoadState(false);
 		}
 		if (ImGui::BeginMenu("State Slot", loaded))
 		{
-			for (int i = 0; i < StateSlotCount; ++i)
-			{
-				std::string label = std::to_string(i) + "  ";
-				SDL_PathInfo info;
-				SDL_DateTime time;
-				if (SDL_GetPathInfo(GetStatePath(i).c_str(), &info) && SDL_TimeToDateTime(info.modify_time, &time, true))
-				{
-					char text[32];
-					snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d:%02d", time.year, time.month, time.day, time.hour, time.minute, time.second);
-					label += text;
-				}
-				else
-				{
-					label += "Empty";
-				}
-				if (ImGui::MenuItem(label.c_str(), nullptr, _stateSlot == i))
-				{
-					_stateSlot = i;
-				}
-			}
+			_states.DrawMenu(*_host, _renderer);
+			ImGui::EndMenu();
+		}
+		if (ImGui::MenuItem("Save State to File...", "Shift+F5", false, loaded))
+		{
+			ChooseStateFile(true, false);
+		}
+		if (ImGui::MenuItem("Load State from File...", "Shift+F8", false, loaded))
+		{
+			ChooseStateFile(false, false);
+		}
+		if (ImGui::BeginMenu("Debugger State", loaded))
+		{
+			ImGui::TextDisabled("Breakpoints and the other settings of the debugger");
 			ImGui::Separator();
-			ImGui::TextDisabled("F6 and F7 change the slot");
+			if (ImGui::MenuItem("Save", "Ctrl+F5"))
+			{
+				SaveState(true);
+			}
+			if (ImGui::MenuItem("Load", "Ctrl+F8"))
+			{
+				LoadState(true);
+			}
+			if (ImGui::MenuItem("Save to File...", "Ctrl+Shift+F5"))
+			{
+				ChooseStateFile(true, true);
+			}
+			if (ImGui::MenuItem("Load from File...", "Ctrl+Shift+F8"))
+			{
+				ChooseStateFile(false, true);
+			}
 			ImGui::EndMenu();
 		}
 		ImGui::Separator();
@@ -777,7 +1000,7 @@ void Application::DrawMenus()
 		ImGui::Separator();
 		if (ImGui::BeginMenu("Region"))
 		{
-			static const char* const regions[][2] = {{"", "Automatic"}, {"U", "North America"}, {"E", "Europe"}, {"J", "Japan"}};
+			static const char* const regions[][2] = {{"", "Automatic"}, {"U", "North America"}, {"E", "Europe"}, {"J", "Japan"}, {"JPAL", "Japan, 50 Hz (never sold)"}};
 			for (const char* const* region : regions)
 			{
 				if (ImGui::MenuItem(region[1], nullptr, _region == region[0]))
@@ -790,10 +1013,12 @@ void Application::DrawMenus()
 			ImGui::TextDisabled("Some games only check this when they start");
 			ImGui::EndMenu();
 		}
-		if (ImGui::MenuItem("Limit Speed", "Hold Tab to go faster", &_limitSpeed))
+		DrawBootROMMenu();
+		if (ImGui::MenuItem("Limit Speed", "F9", _limitSpeed))
 		{
-			_host->SetThrottling(_limitSpeed);
+			SetLimitSpeed(!_limitSpeed);
 		}
+		ImGui::SetItemTooltip("Hold Tab to go faster for a moment");
 		ImGui::EndMenu();
 	}
 	if (ImGui::BeginMenu("View"))
@@ -806,19 +1031,24 @@ void Application::DrawMenus()
 		ImGui::MenuItem("Show Borders", nullptr, &_showBorders);
 		ImGui::MenuItem("Only Use Whole Multiples", nullptr, &_wholeMultiples);
 		ImGui::MenuItem("Smooth", nullptr, &_smooth);
-		ImGui::Separator();
-		ImGui::MenuItem("Event Log", nullptr, &_showLog);
 		ImGui::EndMenu();
 	}
 	_debugger->DrawMenu();
 	if (ImGui::BeginMenu("Settings"))
 	{
 		ImGui::MenuItem("Controls...", nullptr, &_showControls);
+		ImGui::MenuItem("Preferences...", nullptr, &_showPreferences);
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
 		if (ImGui::SliderInt("Volume", &_volume, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp))
 		{
 			AudioOutput::SetVolume((float)_volume / 100.0f);
 		}
+		ImGui::EndMenu();
+	}
+
+	if (ImGui::BeginMenu("Help"))
+	{
+		ImGui::MenuItem("About Exodus", nullptr, &_showAbout);
 		ImGui::EndMenu();
 	}
 
@@ -910,19 +1140,151 @@ void Application::DrawControlsWindow()
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void Application::DrawLogWindow()
+void Application::DrawBootROMMenu()
 {
-	ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 40, ImGui::GetFontSize() * 20), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin("Event Log", &_showLog))
+	if (!ImGui::BeginMenu("Boot ROM"))
 	{
-		std::vector<std::string> messages = _host->GetLogMessages();
-		for (const std::string& message : messages)
+		return;
+	}
+	static const char* const modes[] = {"None", "On", "On, with the VDP lockout"};
+	for (int i = 0; i < (int)SDL_arraysize(modes); ++i)
+	{
+		if (ImGui::MenuItem(modes[i], nullptr, _bootROMMode == i, (i == 0) || _host->HasBootROM()))
 		{
-			ImGui::TextWrapped("%s", message.c_str());
+			_bootROMMode = i;
+			_host->SetBootROMMode((EmulatorHost::BootROMMode)i);
 		}
-		if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY())
+	}
+	ImGui::Separator();
+	if (ImGui::MenuItem("Choose File..."))
+	{
+		static const std::vector<Debugger::FileFilter> filters = {{"Boot ROMs", "bin;gen;md"}, {"All files", "*"}};
+		_debugger->ChooseFile(false, filters, _settings->Get("BootROM"), [this](const std::string& path) { SetBootROM(path); });
+	}
+	ImGui::TextDisabled("%s", _host->HasBootROM()? "This is used when the console is next turned on": "Later consoles have one. It isn't included.");
+	ImGui::EndMenu();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Choose which ROM to open from an archive
+void Application::DrawArchiveWindow()
+{
+	static const char* const title = "Choose a ROM";
+	if (_archiveROMs.empty())
+	{
+		return;
+	}
+	if (!ImGui::IsPopupOpen(title))
+	{
+		ImGui::OpenPopup(title);
+	}
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	bool open = true;
+	std::string selectedPath;
+	if (ImGui::BeginPopupModal(title, &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
+	{
+		float rows = (float)std::min(_archiveROMs.size(), (size_t)20) + 1;
+		if (ImGui::BeginListBox("##ROMs", ImVec2(ImGui::GetFontSize() * 36, ImGui::GetTextLineHeightWithSpacing() * rows)))
 		{
-			ImGui::SetScrollHereY(1.0f);
+			for (const std::string& path : _archiveROMs)
+			{
+				if (ImGui::Selectable(path.substr(path.find('|', GetFilePath(path).size()) + 1).c_str()))
+				{
+					selectedPath = path;
+				}
+			}
+			ImGui::EndListBox();
+		}
+		if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+		{
+			open = false;
+		}
+		ImGui::EndPopup();
+	}
+	if (!open || !selectedPath.empty())
+	{
+		_archiveROMs.clear();
+	}
+	if (!selectedPath.empty())
+	{
+		OpenROM(selectedPath);
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Application::DrawPreferencesWindow()
+{
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	if (ImGui::Begin("Preferences", &_showPreferences, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking))
+	{
+		ImGui::Checkbox("Run a ROM when it's opened", &_runWhenOpened);
+		bool backupRAMFiles = (_settings->GetInt("BackupRAMFiles", 1) != 0);
+		if (ImGui::Checkbox("Keep backup RAM in files", &backupRAMFiles))
+		{
+			_settings->SetInt("BackupRAMFiles", backupRAMFiles);
+			_host->SetBackupRAMFilesEnabled(backupRAMFiles);
+		}
+		ImGui::SetItemTooltip("This is how games save. Without this, they start again each time.");
+		ImGui::Checkbox("Change the layout when loading a debugger state from a slot", &_loadLayoutWithDebuggerState);
+
+		ImGui::SeparatorText("Folders");
+		if (ImGui::BeginTable("Folders", 4, ImGuiTableFlags_SizingFixedFit))
+		{
+			for (const Folder& folder : {StateFolder, BackupRAMFolder, ScreenshotFolder, CaptureFolder})
+			{
+				ImGui::PushID(folder.setting);
+				ImGui::TableNextColumn();
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextUnformatted(folder.name);
+				ImGui::TableNextColumn();
+				std::string path = _settings->Get(folder.setting);
+				ImGui::TextUnformatted((path.empty()? (_dataDirectory + "/" + folder.defaultName): path).c_str());
+				ImGui::TableNextColumn();
+				if (ImGui::Button("Change..."))
+				{
+					_debugger->ChooseFolder(path, [this, folder](const std::string& chosenPath)
+					{
+						_settings->Set(folder.setting, chosenPath);
+						LoadFolders();
+					});
+				}
+				ImGui::TableNextColumn();
+				ImGui::BeginDisabled(path.empty());
+				if (ImGui::Button("Use Default"))
+				{
+					_settings->Set(folder.setting, "");
+					LoadFolders();
+				}
+				ImGui::EndDisabled();
+				ImGui::PopID();
+			}
+			ImGui::EndTable();
+		}
+		ImGui::TextDisabled("Backup RAM and recordings use a new folder after Exodus restarts. Existing files aren't moved.");
+	}
+	ImGui::End();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Application::DrawAboutWindow()
+{
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	if (ImGui::Begin("About Exodus", &_showAbout, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking))
+	{
+		ImGui::Text("Exodus %s, using SDL %d.%d.%d and Dear ImGui %s", ApplicationVersion, SDL_VERSIONNUM_MAJOR(SDL_GetVersion()), SDL_VERSIONNUM_MINOR(SDL_GetVersion()), SDL_VERSIONNUM_MICRO(SDL_GetVersion()), ImGui::GetVersion());
+		ImGui::TextUnformatted("Copyright 2006-2018 Exodus Open Source Project");
+		ImGui::TextLinkOpenURL("https://www.exodusemulator.com");
+		ImGui::SeparatorText("Loaded devices");
+		if (ImGui::BeginTable("Devices", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit))
+		{
+			for (const IDevice* device : _debugger->GetDevices())
+			{
+				ImGui::TableNextColumn();
+				ImGui::TextUnformatted(UTF16ToUTF8(device->GetDeviceInstanceName()).c_str());
+				ImGui::TableNextColumn();
+				ImGui::TextDisabled("%s", UTF16ToUTF8(device->GetDeviceClassName()).c_str());
+			}
+			ImGui::EndTable();
 		}
 	}
 	ImGui::End();
