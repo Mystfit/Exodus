@@ -49,6 +49,7 @@ public:
 	virtual void StopSystem() = 0;
 	virtual void ExecuteDeviceStep(IDevice* device) = 0;
 	virtual void ExecuteSystemStep(double maximumTimeslice) = 0;
+	virtual bool ExecuteSystemTimeslice(double& executedTime) = 0;
 };
 
 #endif

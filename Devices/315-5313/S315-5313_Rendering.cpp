@@ -77,6 +77,29 @@ unsigned int S315_5313::GetImageDrawingBufferPlaneNo() const
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+bool S315_5313::GetImageDrawingBufferAtVSync() const
+{
+	// The VDP asserts vsync on the line following the bottom border, and the next image doesn't
+	// start until vsync is cleared, so the whole active display has been output by this point.
+	// Our timing point is also here, so when a timeslice ends at it, this returns true.
+	//
+	// Note that the vcounter is incremented before the end of a line is output. When we first
+	// reach this point, the last pixels of the final line of the bottom border, including its
+	// right border, haven't been drawn yet. They still contain the previous image which used
+	// this buffer. If they're needed, use the completed buffer after the next image starts.
+	//
+	// A V30 mode image on an NTSC system never outputs a real vsync. In our settings for that
+	// mode, vsync is both asserted and cleared at the same point, and the image has no borders.
+	// Our timing point is still before we begin the next image, so this works there too.
+	//
+	// This describes the progress of the render thread, which runs behind the rest of the VDP,
+	// so the result is only useful while the system isn't executing.
+	std::unique_lock<std::mutex> lock(_renderThreadMutex);
+	const VScanSettings& vscanSettings = GetVScanSettings(_renderDigitalScreenModeV30Active, _renderDigitalPalModeActive, _renderDigitalInterlaceEnabledActive);
+	return (_renderDigitalVCounterPos == vscanSettings.vsyncAssertedPoint);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 void S315_5313::LockImageBufferData(unsigned int planeNo)
 {
 	_imageBufferLock[planeNo].ObtainReadLock();

@@ -231,6 +231,7 @@ private:
 	virtual unsigned int GetImageLastRenderedFrameToken() const;
 	virtual unsigned int GetImageCompletedBufferPlaneNo() const;
 	virtual unsigned int GetImageDrawingBufferPlaneNo() const;
+	virtual bool GetImageDrawingBufferAtVSync() const;
 	virtual void LockImageBufferData(unsigned int planeNo);
 	virtual void UnlockImageBufferData(unsigned int planeNo);
 	virtual const unsigned char* GetImageBufferData(unsigned int planeNo) const;

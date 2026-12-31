@@ -57,6 +57,7 @@ public:
 	virtual unsigned int GetImageLastRenderedFrameToken() const = 0;
 	virtual unsigned int GetImageCompletedBufferPlaneNo() const = 0;
 	virtual unsigned int GetImageDrawingBufferPlaneNo() const = 0;
+	virtual bool GetImageDrawingBufferAtVSync() const = 0;
 	virtual void LockImageBufferData(unsigned int planeNo) = 0;
 	virtual void UnlockImageBufferData(unsigned int planeNo) = 0;
 	virtual const unsigned char* GetImageBufferData(unsigned int planeNo) const = 0;

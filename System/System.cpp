@@ -13,11 +13,16 @@
 #include <iostream>
 #include <iomanip>
 
+// Constants
+//----------------------------------------------------------------------------------------------------------------------
+// The longest timeslice to execute at once when running normally, in nanoseconds
+static const double MaximumTimeslice = 20000000.0;
+
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
 System::System(IGUIExtensionInterface& guiExtensionInterface)
-:_guiExtensionInterface(guiExtensionInterface), _stopSystem(false), _systemStopped(true), _initialize(true), _rollback(false), _performingSingleDeviceStep(false), _enableThrottling(true), _runWhenProgramModuleLoaded(true), _enablePersistentState(true)
+:_guiExtensionInterface(guiExtensionInterface), _stopSystem(false), _systemStopped(true), _initialize(true), _rollback(false), _performingSingleDeviceStep(false), _enableThrottling(true), _acceptInputWhenStopped(false), _runWhenProgramModuleLoaded(true), _enablePersistentState(true)
 {
 	_eventLogSize = 500;
 	_eventLogLastModifiedToken = 0;
@@ -2074,6 +2079,23 @@ void System::SetThrottlingState(bool state)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+bool System::GetAcceptInputWhenStoppedState() const
+{
+	return _acceptInputWhenStopped;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// By default, any input which arrives while the system is stopped is ignored, so that key
+// presses which were meant for the debugger aren't seen by the system when it next runs. A
+// caller which advances the system itself using ExecuteSystemTimeslice needs its input to be
+// accepted between those calls, while the system is technically stopped.
+//----------------------------------------------------------------------------------------------------------------------
+void System::SetAcceptInputWhenStoppedState(bool state)
+{
+	_acceptInputWhenStopped = state;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 bool System::GetRunWhenProgramModuleLoadedState() const
 {
 	return _runWhenProgramModuleLoaded;
@@ -2264,6 +2286,53 @@ void System::ExecuteSystemStep(double targetTime)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+// Advances the system by a single timeslice, which ends at the next timing point of any device,
+// or after MaximumTimeslice if that's sooner. Devices choose their own timing points, so a
+// caller can use this to stop at significant events in the system, such as the end of a video
+// frame, without the system needing to know what those events are.
+//
+// This divides time into exactly the same timeslices as a running system does. That matters,
+// because the point where a timeslice ends isn't completely invisible to our devices. With the
+// Mega Drive for example, changing the length of a timeslice has been seen to change the
+// contents of a few video frames, and ending timeslices at arbitrary points while the VDP is
+// performing a DMA operation changes its timing slightly. ExecuteSystemStep has that problem.
+//##TODO## Find out exactly why the end of a timeslice affects the timing of a DMA operation.
+//
+// All output from the executed timeslice is complete when this returns, since devices need to
+// finish any work they have pending before they suspend execution. This returns false if a
+// device requested the system to stop, if it encountered a breakpoint for example.
+//----------------------------------------------------------------------------------------------------------------------
+bool System::ExecuteSystemTimeslice(double& executedTime)
+{
+	// Stop the system if it is currently running
+	StopSystem();
+
+	// Initialize all devices if it has been requested
+	if (_initialize)
+	{
+		InitializeInternal();
+		_initialize = false;
+	}
+
+	// Start active device threads
+	_executionManager.StartExecution();
+
+	// Commit the current state of each device. We perform this task here to ensure that
+	// manual changes made through the debug interface while the system was idle are not
+	// lost in the event of a rollback.
+	_executionManager.Commit();
+
+	// Execute the timeslice
+	_stopSystem = false;
+	executedTime = ExecuteSystemStepInternal(MaximumTimeslice);
+	bool stopRequested = _stopSystem;
+
+	// Stop active device threads
+	_executionManager.StopExecution();
+	return !stopRequested;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 double System::ExecuteSystemStepInternal(double maximumTimeslice)
 {
 	// Determine the maximum length of time all devices can run unsynchronized before the
@@ -2437,7 +2506,7 @@ void System::ExecuteThread()
 
 		//##TODO## Make it possible to configure the maximum timeslice size
 		//##TODO## Build in heuristics to calculate the optimal maximum timeslice size
-		double systemStepTime = ExecuteSystemStepInternal(20000000.0);
+		double systemStepTime = ExecuteSystemStepInternal(MaximumTimeslice);
 		accumulatedExecutionTime += systemStepTime;
 
 		//##DEBUG##
@@ -9361,7 +9430,7 @@ bool System::TranslateJoystickAxis(unsigned int joystickNo, unsigned int axisNo,
 void System::HandleInputKeyDown(KeyCode keyCode)
 {
 	std::unique_lock<std::mutex> lock(_inputMutex);
-	if (!_systemStopped)
+	if (!_systemStopped || _acceptInputWhenStopped)
 	{
 		InputKeyMap::const_iterator i = _inputKeyMap.find(keyCode);
 		if (i != _inputKeyMap.end())
@@ -9379,7 +9448,7 @@ void System::HandleInputKeyDown(KeyCode keyCode)
 void System::HandleInputKeyUp(KeyCode keyCode)
 {
 	std::unique_lock<std::mutex> lock(_inputMutex);
-	if (!_systemStopped)
+	if (!_systemStopped || _acceptInputWhenStopped)
 	{
 		InputKeyMap::const_iterator i = _inputKeyMap.find(keyCode);
 		if (i != _inputKeyMap.end())

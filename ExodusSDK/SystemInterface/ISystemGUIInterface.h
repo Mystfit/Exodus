@@ -73,6 +73,8 @@ public:
 	// System interface functions
 	virtual bool GetThrottlingState() const = 0;
 	virtual void SetThrottlingState(bool state) = 0;
+	virtual bool GetAcceptInputWhenStoppedState() const = 0;
+	virtual void SetAcceptInputWhenStoppedState(bool state) = 0;
 	virtual bool GetRunWhenProgramModuleLoadedState() const = 0;
 	virtual void SetRunWhenProgramModuleLoadedState(bool state) = 0;
 	virtual bool GetEnablePersistentState() const = 0;

@@ -111,6 +111,8 @@ public:
 	virtual void InitializeDevice(IDevice* device);
 	virtual bool GetThrottlingState() const;
 	virtual void SetThrottlingState(bool state);
+	virtual bool GetAcceptInputWhenStoppedState() const;
+	virtual void SetAcceptInputWhenStoppedState(bool state);
 	virtual bool GetRunWhenProgramModuleLoadedState() const;
 	virtual void SetRunWhenProgramModuleLoadedState(bool state);
 	virtual bool GetEnablePersistentState() const;
@@ -169,6 +171,7 @@ public:
 	virtual void FlagStopSystem();
 	virtual void ExecuteDeviceStep(IDevice* device);
 	virtual void ExecuteSystemStep(double maximumTimeslice);
+	virtual bool ExecuteSystemTimeslice(double& executedTime);
 	virtual bool IsSystemRollbackFlagged() const;
 	virtual double SystemRollbackTime() const;
 	virtual void SetSystemRollback(IDeviceContext* triggerDevice, IDeviceContext* rollbackDevice, double targetTime, double conflictingEventTime, unsigned int accessContext, void (*callbackFunction)(void*), void* callbackParams);
@@ -538,6 +541,7 @@ private:
 	// System settings
 	std::wstring _capturePath;
 	bool _enableThrottling;
+	bool _acceptInputWhenStopped;
 	bool _runWhenProgramModuleLoaded;
 	bool _enablePersistentState;
 
