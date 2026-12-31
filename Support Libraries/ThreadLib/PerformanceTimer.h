@@ -1,6 +1,6 @@
 #ifndef __PERFORMANCETIMER_H__
 #define __PERFORMANCETIMER_H__
-#include "WindowsSupport/WindowsSupport.pkg"
+#include <chrono>
 
 class PerformanceTimer
 {
@@ -13,9 +13,11 @@ public:
 	inline void Sync(double targetExecutionTime, bool enableSync = true, bool outputTimerDebug = false, double executeAheadTolerance = 0.001);
 
 private:
-	LARGE_INTEGER _counterFrequency;
-	LARGE_INTEGER _executionTimeStart;
-	LONGLONG _executionTimeAhead;
+	typedef std::chrono::steady_clock Clock;
+
+private:
+	Clock::time_point _executionTimeStart;
+	Clock::duration _executionTimeAhead;
 };
 
 #include "PerformanceTimer.inl"

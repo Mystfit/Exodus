@@ -1,8 +1,18 @@
 #include "ThreadLib.h"
+#include "LocalTime.h"
+#ifndef EXODUS_NO_WIN32
+#include "WindowsSupport/WindowsSupport.pkg"
+#else
+#include <thread>
+#ifdef __APPLE__
+#include <pthread.h>
+#endif
+#endif
 
 //----------------------------------------------------------------------------------------------------------------------
 void SetCurrentThreadPriority(ThreadPriority priority)
 {
+#ifndef EXODUS_NO_WIN32
 	int threadPriority = THREAD_PRIORITY_NORMAL;
 	switch (priority)
 	{
@@ -29,12 +39,45 @@ void SetCurrentThreadPriority(ThreadPriority priority)
 		break;
 	}
 	SetThreadPriority(GetCurrentThread(), threadPriority);
+#elif defined(__APPLE__)
+	qos_class_t qosClass = QOS_CLASS_USER_INITIATED;
+	switch (priority)
+	{
+	case THREADPRIORITY_IDLE:
+		qosClass = QOS_CLASS_BACKGROUND;
+		break;
+	case THREADPRIORITY_LOWEST:
+	case THREADPRIORITY_LOW:
+		qosClass = QOS_CLASS_UTILITY;
+		break;
+	case THREADPRIORITY_NORMAL:
+	case THREADPRIORITY_HIGH:
+		qosClass = QOS_CLASS_USER_INITIATED;
+		break;
+	case THREADPRIORITY_HIGHEST:
+	case THREADPRIORITY_CRITICAL:
+		qosClass = QOS_CLASS_USER_INTERACTIVE;
+		break;
+	}
+	pthread_set_qos_class_self_np(qosClass, 0);
+#else
+	// Linux only allows a privileged process to raise the priority of its threads, so all threads keep the default priority.
+	(void)priority;
+#endif
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void YieldCurrentThread()
+{
+#ifndef EXODUS_NO_WIN32
+	Sleep(0);
+#else
+	std::this_thread::yield();
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 Timestamp GetTimestamp()
 {
-	SYSTEMTIME systemTime;
-	GetLocalTime(&systemTime);
-	return Timestamp(systemTime);
+	return Timestamp(GetCurrentLocalTime());
 }

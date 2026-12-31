@@ -1,24 +1,24 @@
 #include "MemoryBarrier.h"
-#include "WindowsSupport/WindowsSupport.pkg"
+#include <atomic>
 //#include <intrin.h>
 
 //----------------------------------------------------------------------------------------------------------------------
 void SafeMemoryBarrierRead()
 {
 //	_ReadBarrier();
-	MemoryBarrier();
+	std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 void SafeMemoryBarrierWrite()
 {
 //	_WriteBarrier();
-	MemoryBarrier();
+	std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 void SafeMemoryBarrierReadWrite()
 {
 //	_ReadWriteBarrier();
-	MemoryBarrier();
+	std::atomic_thread_fence(std::memory_order_seq_cst);
 }

@@ -1,6 +1,6 @@
 #include "ZIPFileEntry.h"
 #include "Deflate.h"
-#include "WindowsSupport/WindowsSupport.pkg"
+#include "ThreadLib/LocalTime.h"
 
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
@@ -71,15 +71,9 @@ bool ZIPFileEntry::Compress(Stream::IStream& source, unsigned int inputCacheSize
 	}
 
 	// Write the current system time as the modification time for the file
-	SYSTEMTIME systemTime;
-	FILETIME fileTime;
-	WORD dosTime = 0;
-	WORD dosDate = 0;
-	GetLocalTime(&systemTime);
-	SystemTimeToFileTime(&systemTime, &fileTime);
-	FileTimeToDosDateTime(&fileTime, &dosDate, &dosTime);
-	_localFileHeader.modFileDate = dosDate;
-	_localFileHeader.modFileTime = dosTime;
+	std::tm time = GetCurrentLocalTime();
+	_localFileHeader.modFileDate = (unsigned short)(((time.tm_year - 80) << 9) | ((time.tm_mon + 1) << 5) | time.tm_mday);
+	_localFileHeader.modFileTime = (unsigned short)((time.tm_hour << 11) | (time.tm_min << 5) | (time.tm_sec / 2));
 
 	// Write header information for the data we just compressed
 	//##TODO## Fix up the version to extract and compression method settings here

@@ -1,14 +1,14 @@
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
-Timestamp::Timestamp(const SYSTEMTIME& systemTime)
+Timestamp::Timestamp(const std::tm& localTime)
 {
 	std::wstringstream dateStream;
-	dateStream << systemTime.wYear << L'-' << systemTime.wMonth << L'-' << systemTime.wDay;
+	dateStream << (localTime.tm_year + 1900) << L'-' << (localTime.tm_mon + 1) << L'-' << localTime.tm_mday;
 	_date = dateStream.str();
 
 	std::wstringstream timeStream;
-	timeStream << systemTime.wHour << L':' << std::setw(2) << std::setfill(L'0') << systemTime.wMinute << L':' << std::setw(2) << systemTime.wSecond;
+	timeStream << localTime.tm_hour << L':' << std::setw(2) << std::setfill(L'0') << localTime.tm_min << L':' << std::setw(2) << localTime.tm_sec;
 	_time = timeStream.str();
 }
 

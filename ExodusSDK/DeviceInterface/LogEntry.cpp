@@ -1,5 +1,5 @@
 #include "LogEntry.h"
-#include "WindowsSupport/WindowsSupport.pkg"
+#include "ThreadLib/LocalTime.h"
 
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
@@ -7,24 +7,24 @@
 LogEntry::LogEntry(EventLevel level)
 :_eventLevel(level)
 {
-	SYSTEMTIME time;
-	GetLocalTime(&time);
-	_hour = (int)time.wHour;
-	_minute = (int)time.wMinute;
-	_second = (int)time.wSecond;
-	_millisecond = (int)time.wMilliseconds;
+	unsigned int milliseconds;
+	std::tm time = GetCurrentLocalTime(&milliseconds);
+	_hour = time.tm_hour;
+	_minute = time.tm_min;
+	_second = time.tm_sec;
+	_millisecond = (int)milliseconds;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 LogEntry::LogEntry(EventLevel level, const std::wstring& text)
 :_eventLevel(level)
 {
-	SYSTEMTIME time;
-	GetLocalTime(&time);
-	_hour = (int)time.wHour;
-	_minute = (int)time.wMinute;
-	_second = (int)time.wSecond;
-	_millisecond = (int)time.wMilliseconds;
+	unsigned int milliseconds;
+	std::tm time = GetCurrentLocalTime(&milliseconds);
+	_hour = time.tm_hour;
+	_minute = time.tm_min;
+	_second = time.tm_sec;
+	_millisecond = (int)milliseconds;
 	SetText(text);
 }
 
@@ -32,12 +32,12 @@ LogEntry::LogEntry(EventLevel level, const std::wstring& text)
 LogEntry::LogEntry(EventLevel level, const std::wstring& source, const std::wstring& text)
 :_eventLevel(level), _source(source)
 {
-	SYSTEMTIME time;
-	GetLocalTime(&time);
-	_hour = (int)time.wHour;
-	_minute = (int)time.wMinute;
-	_second = (int)time.wSecond;
-	_millisecond = (int)time.wMilliseconds;
+	unsigned int milliseconds;
+	std::tm time = GetCurrentLocalTime(&milliseconds);
+	_hour = time.tm_hour;
+	_minute = time.tm_min;
+	_second = time.tm_sec;
+	_millisecond = (int)milliseconds;
 	SetText(text);
 }
 

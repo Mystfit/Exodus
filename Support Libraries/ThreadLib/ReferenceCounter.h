@@ -15,12 +15,10 @@ reached, that the counter will definitely not change again.
 */
 #ifndef __REFERENCECOUNTER_H__
 #define __REFERENCECOUNTER_H__
-#include "WindowsSupport/WindowsSupport.pkg"
+#include <atomic>
 
-//##FIX## These methods can be replaced with a call to InterlockedIncrement and
-// InterlockedDecrement
-typedef LONG ReferenceCounterType;
-ReferenceCounterType ReferenceCounterIncrement(volatile ReferenceCounterType& referenceCounter);
-ReferenceCounterType ReferenceCounterDecrement(volatile ReferenceCounterType& referenceCounter);
+typedef std::atomic<long> ReferenceCounterType;
+long ReferenceCounterIncrement(ReferenceCounterType& referenceCounter);
+long ReferenceCounterDecrement(ReferenceCounterType& referenceCounter);
 
 #endif

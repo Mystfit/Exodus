@@ -1,6 +1,6 @@
 #ifndef __TIMESTAMP_H__
 #define __TIMESTAMP_H__
-#include "WindowsSupport/WindowsSupport.pkg"
+#include <ctime>
 #include <string>
 #include <sstream>
 #include <iomanip>
@@ -9,7 +9,7 @@ class Timestamp
 {
 public:
 	// Constructors
-	inline Timestamp(const SYSTEMTIME& systemTime);
+	inline Timestamp(const std::tm& localTime);
 
 	// Timestamp string functions
 	inline std::wstring GetDate() const;

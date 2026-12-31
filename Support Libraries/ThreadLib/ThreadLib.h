@@ -14,6 +14,7 @@ enum ThreadPriority
 };
 
 void SetCurrentThreadPriority(ThreadPriority priority);
+void YieldCurrentThread();
 Timestamp GetTimestamp();
 
 #endif

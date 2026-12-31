@@ -1,10 +1,10 @@
 #ifndef __READWRITELOCK_H__
 #define __READWRITELOCK_H__
-#include <WindowsSupport/WindowsSupport.pkg>
 #include <mutex>
 #include <condition_variable>
 #include <map>
 #include <set>
+#include <thread>
 
 // Notes:
 // -Locks are re-entrant. The same calling thread can take multiple write locks for example
@@ -40,7 +40,7 @@ public:
 
 private:
 	// Lock functions
-	bool IsNewWriteLockAvailableForThread(DWORD threadID);
+	bool IsNewWriteLockAvailableForThread(std::thread::id threadID);
 
 private:
 	// Thread synchronization
@@ -49,13 +49,13 @@ private:
 	std::condition_variable _writeLockAvailable;
 
 	// Read lock info
-	std::map<DWORD, unsigned int> _readLockCount;
+	std::map<std::thread::id, unsigned int> _readLockCount;
 
 	// Write lock info
 	bool _writeLocked;
-	DWORD _writeLockThreadID;
+	std::thread::id _writeLockThreadID;
 	unsigned int _writeLockCount;
-	std::set<DWORD> _writeLockPendingThreadIDs;
+	std::set<std::thread::id> _writeLockPendingThreadIDs;
 };
 
 #endif
