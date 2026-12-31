@@ -186,12 +186,13 @@ bool System::LoadState(const Marshal::In<std::wstring>& filePath, FileType fileT
 		}
 
 		// Load external binary data into the XML tree
+		std::wstring fileName = PathGetFileName(filePath);
 		std::wstring fileDir = PathGetDirectory(filePath);
 		std::list<IHierarchicalStorageNode*> binaryList;
 		binaryList = tree.GetBinaryDataNodeList();
 		for (std::list<IHierarchicalStorageNode*>::iterator i = binaryList.begin(); i != binaryList.end(); ++i)
 		{
-			std::wstring binaryFileName = (*i)->GetBinaryDataBufferName() + L".bin";
+			std::wstring binaryFileName = fileName + L" - " + (*i)->GetBinaryDataBufferName() + L".bin";
 			std::wstring binaryFilePath = binaryFileName;
 
 			// If the file path contains a relative path to the target, resolve the relative
@@ -695,12 +696,13 @@ bool System::LoadPersistentStateForModule(const std::wstring& filePath, unsigned
 		}
 
 		// Load external binary data into the XML tree
+		std::wstring fileName = PathGetFileName(filePath);
 		std::wstring fileDir = PathGetDirectory(filePath);
 		std::list<IHierarchicalStorageNode*> binaryList;
 		binaryList = tree.GetBinaryDataNodeList();
 		for (std::list<IHierarchicalStorageNode*>::iterator i = binaryList.begin(); i != binaryList.end(); ++i)
 		{
-			std::wstring binaryFileName = (*i)->GetBinaryDataBufferName() + L".bin";
+			std::wstring binaryFileName = fileName + L" - " + (*i)->GetBinaryDataBufferName() + L".bin";
 			std::wstring binaryFilePath = binaryFileName;
 
 			// If the file path contains a relative path to the target, resolve the relative
