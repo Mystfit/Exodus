@@ -21,7 +21,7 @@ The Windows and macOS versions must keep working. Nothing here should change how
 | 0 | Prove that the core runs on Linux | Done |
 | 1 | Core without Win32 | Done, except for the items left open below |
 | 2 | Playable SDL3 program | Written and tested with scripts. Needs playing with a real window, speakers and gamepad. |
-| 3 | Debugger windows | Opens and steps with a real window and a commercial game. Needs using on a real project. |
+| 3 | Debugger windows | Done, including everything else the Windows version offers. Needs using on a real project. |
 | 4 | Run exactly one frame | Done |
 | 5 | Libretro core | Not started |
 | 6 | Save states in memory | Not started |
@@ -146,10 +146,8 @@ The aim is Mega Drive development. Two shared interfaces provide most of what th
 - [x] VDP: palettes, patterns, planes, sprites, registers, port monitor, and pixel information.
 - [x] YM2612 and SN76489.
 - [ ] Use it to debug a real project, in a real window.
-- [ ] YM2612 operator view: the original draws the envelope of each operator. Its values are in the YM2612 debugger window, without the
-      picture.
-- [ ] Event log: filter it by level, and clear it.
-- [ ] Keep breakpoints and watchpoints after closing.
+- [x] Event log: filter it by level, clear it, and save it.
+- [x] Keep breakpoints and watchpoints after closing, for each ROM. The original only keeps them in debugger states.
 - [ ] Remove `HWND` from the shared interfaces, or leave `IUIManager` and `ViewBase` to the old versions. They're the only shared
       interfaces which contain one, and they're excluded when `EXODUS_NO_WIN32` is defined.
 
@@ -181,6 +179,27 @@ from `new[]` released with `delete` in `BusInterface::AddItemToThinVector`, and 
 - After loading a state, writes which it contained could be treated as unfinished, and lost in a rollback.
 - Mapping a device to a bus read an unset value, because the constructor cleared the wrong one.
 - `Data` used shifts which aren't defined for 0 or 32 bits. Compilers may remove the code after them.
+
+`fix-state-files`:
+
+- States saved as XML could never be loaded, because loading looked for the memory files under a different name.
+- The picture in a state mixed two frames, because it came from the one being drawn.
+
+### Compared with the Windows version
+
+Every menu, window and setting of the Windows version was compared with this one, from its source code and resource files. The Windows
+version wasn't run. Everything has an equivalent here, apart from these:
+
+| Windows version | Here |
+| --- | --- |
+| Load, unload and manage modules, and choose the system which loads at the start | Not included. There's only one console to load, and the application always loads it with two controllers. This would matter if Exodus emulated another system. |
+| Folders for modules and assemblies | Not included. They're next to the program. |
+| YM2612 envelope picture | Not available there either. Its menu item is commented out. The values are in the YM2612 debugger window. |
+| VDP settings for the picture | View menu. The ones which only affect how the old window draws aren't needed. |
+| Debug console | `--verbose` |
+| Dashboards, and windows outside the main one | Windows dock inside the main window, and layouts can be saved. Separate windows aren't possible, because the SDL renderer for ImGui doesn't support them, and Wayland doesn't let a program place them. |
+
+ZIP files must use normal compression. The ZIP library can't read files which are stored without it, on any system.
 
 ## Stage 4: run exactly one frame
 
@@ -279,7 +298,7 @@ testing on a real machine, so agree the timing with the owner first.
 
 ## Handover
 
-- **Last worked on:** stage 4.
+- **Last worked on:** the comparison with the Windows version, in stage 3.
 - **Next:** stage 5. `RunFrame` is what `retro_run` needs. Also debug a project with the real window.
 - **Not checked:** that Windows and macOS still build. Stages 1 to 4 changed shared code, so build both before merging. On Linux, the shared
   and user interface source passes a syntax check against the macOS headers, apart from five files which failed before too. Nothing has

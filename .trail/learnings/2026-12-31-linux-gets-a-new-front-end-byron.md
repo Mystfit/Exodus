@@ -3,7 +3,7 @@ title: Linux gets a new front end on SDL3 and Dear ImGui instead of another set 
 author: Byron
 date: 2026-12-31
 branch: linux-support
-cost: { minutes: 47, tokens: 638718 }
+cost: { minutes: 86, tokens: 1341102 }
 id: l-fbb20427
 scope: repo
 status: active
@@ -17,6 +17,8 @@ touches:
   - ExodusSDK/DeviceInterface/Data.inl
   - Platform/Common/EmulatorHost.cpp
   - Platform/Linux/Tests/FrameTest.cpp
+  - Platform/Linux/Plan.md
+  - Platform/Linux/Readme.md
 ---
 
 ## Decided
@@ -36,6 +38,12 @@ touches:
 - A frame ends at vsync, because the VDP already ends a timeslice there. The core only knows about timeslices, and the host knows what a frame is, so the core stays generic, as the project's design philosophy asks.
 - Running by frame uses the same timeslice limit as running freely, because where a timeslice ends can change what the devices do. A longer limit, to fit a PAL frame into one timeslice, changed one to three pictures of each test ROM.
 - In the code: `EmulatorHost::RunFrame` in `Platform/Common/EmulatorHost.cpp`, `System::ExecuteSystemTimeslice` and `MaximumTimeslice` in `System/System.cpp`, and `Platform/Linux/Tests/FrameTest.cpp`.
+- Every menu, window and setting of the Windows version has an equivalent on Linux before libretro starts, because the owner wants the debugger for Mega Drive development. The owner asked for this order.
+- Module management and choosing a startup system are left out, because only one console and two controllers ship, so there is nothing to choose between.
+- Breakpoints are kept for each ROM, although Windows only keeps them in debugger states, because losing them at every restart hurts daily debugging.
+- The boot ROM stays off until the user chooses a file, because the console otherwise runs empty memory and shows nothing.
+
+In the code: `Platform/Common/EmulatorHost.cpp` (`SaveBreakpoints`, `ApplyBootROMMode`), `Platform/SDL/Main.cpp`, `Platform/SDL/StateSlots.cpp`, and the comparison table in `Platform/Linux/Plan.md`.
 
 ## Tried and ruled out
 - Libretro as the only front end: it has no way to show the debugger.
@@ -46,6 +54,8 @@ touches:
 - Building with only the undefined behaviour sanitizer: `-Wl,-z,defs` rejects it in the plugins. Use it together with `-fsanitize=address -shared-libsan`.
 - Leaving the device threads waiting between frames. It looked twice as fast before stopping was fixed, but only 9 to 22% faster afterwards, and it needed another state in the system and a new function in every device.
 - Blaming thread restarts in general for sprites which went missing after stopping. A restarted DMA thread ran at once with the length of the previous timeslice, and render threads threw away queued timeslices when told to stop.
+- Copying the YM2612 envelope picture from Windows: it was never available there, because its menu item is commented out in `Extensions/YM2612Menus/DebugMenuHandler.cpp`.
+- Loading XML states with the existing loader: it could never work on any system, because `System::SaveState` names the memory files after the state and `System::LoadState` in `System/System.cpp` looked for them without that name. The loader was changed, as existing files already use the longer names.
 
 ## Watch out
 - `YM2612` and `SN76489` open their audio stream in the constructor, before the system interface is set. The host's output has to be connected in `BuildDevice`.
@@ -56,3 +66,6 @@ touches:
 - The VDP's registers have values but no `GenericAccessDataInfo`, so windows made from descriptions show nothing for them.
 - For column scrolling, the partial column on the left uses its own scroll value from VSRAM 0x4C and 0x4E. Checking the planes window against the VDP's own record for each pixel showed that; screenshots looked right without it.
 - At vsync, the last pixels of the bottom border aren't drawn yet, because the line counter increases before the end of a line. Pictures of a single color hid this in the tests.
+- The TMSS setting in `Sega Mega Drive 1600.xml` reports a boot ROM option as selected at the start, but it has no effect until the option is changed, so don't trust the reported value.
+- `S315_5313::GetScreenshot` must read the plane being displayed. The drawing plane is only half finished, so states got pictures which mixed two frames.
+- In scripted tests, move the pointer before clicking. A click without a move first selects a row in ImGui but doesn't focus its window, which looks like a bug in the shortcut keys.

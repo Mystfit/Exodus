@@ -24,8 +24,8 @@ ctest --test-dir build-linux
 build-linux/exodus [--fullscreen] [--verbose] [game.bin]
 ```
 
-ROMs can also be opened from the File menu, or dropped on the window. They must be plain binary files of up to 4MB. The program needs
-the `plugins` and `Modules` folders which the build puts next to it.
+ROMs can also be opened from the File menu, or dropped on the window. They must be plain binary files of up to 4MB, on their own or in a
+ZIP file. The program needs the `plugins` and `Modules` folders which the build puts next to it.
 
 | Key | Purpose |
 | --- | --- |
@@ -33,7 +33,9 @@ the `plugins` and `Modules` folders which the build puts next to it.
 | F2, F3, Shift+F3 | Pause, run, run one frame |
 | F4 | Turn the console off and on |
 | F5, F8 | Save a state, load a state |
-| F6, F7 | Change the state slot |
+| F6, F7, Ctrl+0 to Ctrl+9 | Change the state slot |
+| Shift+F5, Shift+F8 | Save a state to a file, load one from a file |
+| F9 | Turn the speed limit off or on |
 | F11, Escape | Full screen, leave full screen |
 | F12 | Save a screenshot |
 | Tab (hold) | Run as fast as possible |
@@ -41,11 +43,16 @@ the `plugins` and `Modules` folders which the build puts next to it.
 Player 1 uses the arrow keys, with Z, X and C for A, B and C, Return for Start, A, S and D for X, Y and Z, and F for Mode. The first
 gamepad is player 1, and the second is player 2. Everything can be changed in Settings > Controls.
 
-Settings, states, screenshots and backup RAM are in `~/.local/share/Exodus`.
+Settings, states, screenshots, recordings, breakpoints and backup RAM are in `~/.local/share/Exodus`. Settings > Preferences can move most
+of them.
+
+Later consoles start with a boot ROM, which shows Sega's licence screen. It isn't included, and games don't need it. If you have a copy,
+choose it in System > Boot ROM.
 
 - Backup RAM is only written when a ROM is closed, restarted or replaced, or when you quit. If the program crashes or the computer
   loses power, anything a game saved since then is lost.
-- Backup RAM and states are named after the ROM file, so two ROMs with the same file name share them.
+- Backup RAM, states and breakpoints are named after the ROM file, so two ROMs with the same file name share them.
+- States can be saved as ZIP or XML files. Exodus on Windows uses the same format, but that hasn't been tested.
 - Some games are slow. See the plan.
 
 ## Debugging games
@@ -60,7 +67,7 @@ together as tabs, or docked at the sides, and they're in the same places next ti
 | Memory | An editor for each memory, and for everything each processor can see |
 | VDP | Palette, patterns, planes, sprites, registers, port monitor, layers, and what each pixel of the picture came from |
 | YM2612 and PSG | Registers, channels, and recording each channel to a WAV file |
-| System | Device control, which turns off, steps or resets each processor |
+| System | Device control, which turns off, steps or resets each processor, and the event log |
 
 While the disassembly has the focus, these keys work, and the game doesn't receive any keys:
 
@@ -70,10 +77,19 @@ While the disassembly has the focus, these keys work, and the game doesn't recei
 | F10, Ctrl+F10 | Step over, run to the selected line |
 | F11, Shift+F11 | Step into, step out |
 
-F2 and F3 pause and run from any window, and Shift+F3 runs one frame. F5 saves a state, so it doesn't continue as it does in some debuggers.
+These work in every window:
 
+| Key | Purpose |
+| --- | --- |
+| F2, F3, Shift+F3 | Pause, run, run one frame. F5 saves a state, so it doesn't continue as it does in some debuggers. |
+| Ctrl+F5, Ctrl+F8 | Save or load a debugger state, which also contains the breakpoints and the other settings of the debugger |
+| Ctrl+Shift+F5, Ctrl+Shift+F8 | Save or load a debugger state in a file |
+| Ctrl+W | Load a window layout. Debug > Save Layout saves one. |
+| Ctrl+Tab | Change window |
+
+- Each ROM keeps its breakpoints and watchpoints. They're saved when it's closed, or when you quit.
+- Right click in a memory window to save the memory to a file, or load a file into it.
 - Values can be changed while a game is running, but it may write over them straight away.
-- Breakpoints and watchpoints aren't kept after the program closes.
 - A watchpoint only checks the address where an access starts. A long write to FF0064 doesn't count as an access to FF0066.
 
 ## Running without a window
@@ -103,8 +119,8 @@ When running freely it usually stops a few frames late. It doesn't save backup R
 | `../Common/EmulatorHost` | Loads the plugins, console, controllers and ROM, and provides the interfaces the system expects from its user interface. It doesn't use SDL, so every program shares it. |
 | `../SDL` | The application: window, sound, input, settings and menus. `Debugger` manages the debugger windows, which are in the files ending in `Windows`. |
 | `Headless/Main.cpp` | The program without a window |
-| `Tests/HostTest.cpp` | Checks controllers, regions, resets, states and backup RAM, using a ROM which it generates |
-| `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints and the trace |
+| `Tests/HostTest.cpp` | Checks controllers, regions, resets, states, backup RAM, ZIP files and the boot ROM, using ROMs which it generates |
+| `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints, debugger states and the trace |
 | `Tests/FrameTest.cpp` | Checks running one frame at a time. `exodus-frame-test Tests/FrameChecksums.txt rom.bin...` compares 100 frames of the test ROMs, and checks that running freely gives the same pictures. |
 
 The build defines `EXODUS_NO_WIN32`. Shared code then uses standard C++ and POSIX instead of the Win32 API, and leaves out the
