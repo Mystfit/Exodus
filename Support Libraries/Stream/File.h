@@ -3,7 +3,8 @@
 #define __FILE_H__
 #include <string>
 #include <vector>
-#include "WindowsSupport/WindowsSupport.pkg"
+#include "FileHandle.h"
+#include <cstring>
 namespace Stream {
 
 class File :public Stream<IStream>
@@ -122,7 +123,7 @@ private:
 private:
 	// File handling
 	bool _fileOpen;
-	HANDLE _fileHandle;
+	FileHandle _fileHandle;
 
 	// Data buffering
 	unsigned char* _fileBuffer;

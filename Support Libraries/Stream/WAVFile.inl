@@ -1,5 +1,10 @@
 namespace Stream {
 
+#ifdef EXODUS_NO_WIN32
+// The size of the RIFF header, the format chunk, and the header of the data chunk, as written by WriteWaveHeaders.
+static const unsigned int WaveHeadersSize = 44;
+#endif
+
 //----------------------------------------------------------------------------------------------------------------------
 // Enumerations
 //----------------------------------------------------------------------------------------------------------------------
@@ -51,13 +56,15 @@ bool WAVFile::GetDataFormat(unsigned int& channelCount, unsigned int& bitsPerSam
 void WAVFile::SetDataFormat(unsigned int channelCount, unsigned int bitsPerSample, unsigned int samplesPerSec)
 {
 	// Build the WAVEFORMATEX header structure
-	_waveHeader.wFormatTag = WAVE_FORMAT_PCM;
-	_waveHeader.nChannels = (WORD)channelCount;
-	_waveHeader.nSamplesPerSec = (DWORD)samplesPerSec;
-	_waveHeader.nBlockAlign = (WORD)((channelCount * bitsPerSample) / 8);
-	_waveHeader.nAvgBytesPerSec = (DWORD)(samplesPerSec * _waveHeader.nBlockAlign);
-	_waveHeader.wBitsPerSample = (WORD)bitsPerSample;
+	_waveHeader.wFormatTag = 1; // WAVE_FORMAT_PCM
+	_waveHeader.nChannels = (unsigned short)channelCount;
+	_waveHeader.nSamplesPerSec = (unsigned int)samplesPerSec;
+	_waveHeader.nBlockAlign = (unsigned short)((channelCount * bitsPerSample) / 8);
+	_waveHeader.nAvgBytesPerSec = (unsigned int)(samplesPerSec * _waveHeader.nBlockAlign);
+	_waveHeader.wBitsPerSample = (unsigned short)bitsPerSample;
+#ifndef EXODUS_NO_WIN32
 	_waveHeader.cbSize = 0;
+#endif
 
 	// Flag that the wave header has been populated
 	_waveHeaderLoaded = true;
@@ -80,6 +87,7 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 		Close();
 	}
 
+#ifndef EXODUS_NO_WIN32
 	// Build our parameters for CreateFile
 	DWORD shareMode;
 	DWORD desiredAccess;
@@ -312,6 +320,62 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 			return false;
 		}
 	}
+#else
+	// Process the requested open mode
+	bool readAccess;
+	bool writeAccess;
+	switch (openMode)
+	{
+	case OpenMode::ReadOnly:
+		readAccess = true;
+		writeAccess = false;
+		break;
+	case OpenMode::WriteOnly:
+		readAccess = false;
+		writeAccess = true;
+		break;
+	case OpenMode::ReadAndWrite:
+		readAccess = true;
+		writeAccess = true;
+		break;
+	default:
+		return false;
+	}
+
+	// Process the requested creation mode
+	FileHandle::Disposition disposition;
+	switch (createMode)
+	{
+	case CreateMode::Open: // Open an existing file. Fails if the file doesn't exist.
+		disposition = FileHandle::Disposition::OpenExisting;
+		break;
+	case CreateMode::Create: // Create a new file. Truncates the file if it exists.
+		disposition = FileHandle::Disposition::CreateAlways;
+		break;
+	case CreateMode::CreateNew: // Create a new file. Fails if the file already exists.
+		disposition = FileHandle::Disposition::CreateNew;
+		break;
+	case CreateMode::Overwrite: // The file must exist, and will be truncated.
+		disposition = FileHandle::Disposition::TruncateExisting;
+		break;
+	default:
+		return false;
+	}
+
+	// Open the target file, and read or write the headers. The size of the data isn't known when creating a file, so the
+	// headers are written again when the file is closed.
+	_createdFile = (createMode != CreateMode::Open);
+	if (!_fileHandle.Open(filename, readAccess, writeAccess, disposition))
+	{
+		return false;
+	}
+	bool headersProcessed = _createdFile? (_waveHeaderLoaded && WriteWaveHeaders(0)): ReadWaveHeaders();
+	if (!headersProcessed)
+	{
+		_fileHandle.Close();
+		return false;
+	}
+#endif
 
 	// Initialize the buffer for the file
 	if (_bufferSize != bufferSize)
@@ -339,6 +403,7 @@ void WAVFile::Close()
 		// Flag that a file is no longer open
 		_fileOpen = false;
 
+#ifndef EXODUS_NO_WIN32
 		// Ascend out of the data chunk
 		mmioAscend(_mmioHandle, &_dataChunk, 0);
 
@@ -347,6 +412,24 @@ void WAVFile::Close()
 
 		// Close the MMIO file handle
 		mmioClose(_mmioHandle, 0);
+#else
+		// Now that the size of the data is known, update the headers. Chunks are padded to an even number of bytes.
+		unsigned long long fileSize;
+		if (_createdFile && _fileHandle.GetSize(fileSize) && (fileSize >= WaveHeadersSize))
+		{
+			uint32_t dataSize = (uint32_t)(fileSize - WaveHeadersSize);
+			if ((dataSize & 1) != 0)
+			{
+				const unsigned char padding = 0;
+				unsigned int bytesWritten;
+				_fileHandle.Seek((long long)fileSize, FileHandle::SeekOrigin::Begin);
+				_fileHandle.Write(&padding, 1, bytesWritten);
+			}
+			_fileHandle.Seek(0, FileHandle::SeekOrigin::Begin);
+			WriteWaveHeaders(dataSize);
+		}
+		_fileHandle.Close();
+#endif
 	}
 }
 
@@ -370,12 +453,17 @@ bool WAVFile::ReadBinary(void* rawData, SizeType bytesToRead)
 	bool result = true;
 	result &= EmptyDataBuffer();
 
+#ifndef EXODUS_NO_WIN32
 	// Perform the read
 	LONG mmioReadReturn = mmioRead(_mmioHandle, (char*)rawData, (LONG)bytesToRead);
 
 	// Flag that the read operation was successful if no error was returned, and we read
 	// the same number of bytes that were requested.
 	result &= (mmioReadReturn != -1) && (mmioReadReturn == (LONG)bytesToRead);
+#else
+	unsigned int bytesRead;
+	result &= _fileHandle.Read(rawData, (unsigned int)bytesToRead, bytesRead) && (bytesRead == (unsigned int)bytesToRead);
+#endif
 
 	// Return the result of the operation
 	return result;
@@ -439,12 +527,17 @@ bool WAVFile::WriteBinaryUnbuffered(const void* rawData, SizeType bytesToWrite)
 		return false;
 	}
 
+#ifndef EXODUS_NO_WIN32
 	// Perform the write
 	LONG mmioWriteReturn = mmioWrite(_mmioHandle, (const char*)rawData, (LONG)bytesToWrite);
 
 	// Return true if the write was successful, and we wrote the same number of bytes that
 	// were supplied.
 	return (mmioWriteReturn != -1) && (mmioWriteReturn == (LONG)bytesToWrite);
+#else
+	unsigned int bytesWritten;
+	return _fileHandle.Write(rawData, (unsigned int)bytesToWrite, bytesWritten) && (bytesWritten == (unsigned int)bytesToWrite);
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -466,5 +559,73 @@ bool WAVFile::EmptyDataBuffer()
 
 	return result;
 }
+
+#ifdef EXODUS_NO_WIN32
+//----------------------------------------------------------------------------------------------------------------------
+// Header functions
+//----------------------------------------------------------------------------------------------------------------------
+bool WAVFile::ReadWaveHeaders()
+{
+	// Note that all values are stored in little endian format, so this only supports little endian processors.
+	unsigned int bytesRead;
+	uint32_t riffHeader[3];
+	if (!_fileHandle.Read(riffHeader, sizeof(riffHeader), bytesRead) || (bytesRead != sizeof(riffHeader))
+	|| (memcmp(&riffHeader[0], "RIFF", 4) != 0) || (memcmp(&riffHeader[2], "WAVE", 4) != 0))
+	{
+		return false;
+	}
+
+	// Read each chunk until we reach the data. The format has to be given first.
+	bool formatLoaded = false;
+	uint32_t chunkHeader[2];
+	while (_fileHandle.Read(chunkHeader, sizeof(chunkHeader), bytesRead) && (bytesRead == sizeof(chunkHeader)))
+	{
+		uint32_t chunkSize = chunkHeader[1];
+		if (memcmp(&chunkHeader[0], "data", 4) == 0)
+		{
+			if (!formatLoaded || (_waveHeader.nBlockAlign == 0))
+			{
+				return false;
+			}
+			_waveHeaderLoaded = true;
+			_savedSampleCount = (chunkSize / _waveHeader.nBlockAlign);
+			return true;
+		}
+
+		long long bytesToSkip = (long long)chunkSize + (chunkSize & 1);
+		if (memcmp(&chunkHeader[0], "fmt ", 4) == 0)
+		{
+			if ((chunkSize < sizeof(_waveHeader)) || !_fileHandle.Read(&_waveHeader, sizeof(_waveHeader), bytesRead) || (bytesRead != sizeof(_waveHeader)))
+			{
+				return false;
+			}
+			bytesToSkip -= (long long)sizeof(_waveHeader);
+			formatLoaded = true;
+		}
+		if (!_fileHandle.Seek(bytesToSkip, FileHandle::SeekOrigin::Current))
+		{
+			return false;
+		}
+	}
+	return false;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool WAVFile::WriteWaveHeaders(uint32_t dataSize)
+{
+	uint32_t riffSize = (WaveHeadersSize - 8) + dataSize + (dataSize & 1);
+	uint32_t formatSize = (uint32_t)sizeof(_waveHeader);
+	unsigned char headers[WaveHeadersSize];
+	memcpy(&headers[0], "RIFF", 4);
+	memcpy(&headers[4], &riffSize, 4);
+	memcpy(&headers[8], "WAVEfmt ", 8);
+	memcpy(&headers[16], &formatSize, 4);
+	memcpy(&headers[20], &_waveHeader, sizeof(_waveHeader));
+	memcpy(&headers[36], "data", 4);
+	memcpy(&headers[40], &dataSize, 4);
+	unsigned int bytesWritten;
+	return _fileHandle.Write(headers, WaveHeadersSize, bytesWritten) && (bytesWritten == WaveHeadersSize);
+}
+#endif
 
 } // Close namespace Stream

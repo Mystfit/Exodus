@@ -25,11 +25,10 @@ File::SizeType File::Size() const
 	SizeType fileSize = 0;
 	if (_fileOpen)
 	{
-		LARGE_INTEGER fileSizeWindows;
-		BOOL getFileSizeExReturn = GetFileSizeEx(_fileHandle, &fileSizeWindows);
-		if (getFileSizeExReturn != 0)
+		unsigned long long nativeFileSize;
+		if (_fileHandle.GetSize(nativeFileSize))
 		{
-			fileSize = (SizeType)fileSizeWindows.QuadPart;
+			fileSize = (SizeType)nativeFileSize;
 
 			// Adjust the reported file size to take into account any unwritten data
 			// currently held in the data buffer.
@@ -53,13 +52,10 @@ File::SizeType File::GetStreamPos() const
 	SizeType streamPos = 0;
 	if (_fileOpen)
 	{
-		LARGE_INTEGER dummyFilePointer;
-		dummyFilePointer.QuadPart = 0;
-		LARGE_INTEGER currentFilePointer;
-		BOOL setFilePointerExReturn = SetFilePointerEx(_fileHandle, dummyFilePointer, &currentFilePointer, FILE_CURRENT);
-		if (setFilePointerExReturn != 0)
+		unsigned long long nativeFilePos;
+		if (_fileHandle.GetPosition(nativeFilePos))
 		{
-			streamPos = (SizeType)currentFilePointer.QuadPart;
+			streamPos = (SizeType)nativeFilePos;
 
 			// Adjust the reported file position to take into account our position in the
 			// data buffer.
@@ -85,9 +81,7 @@ void File::SetStreamPos(SizeType position)
 		EmptyDataBuffer();
 
 		// Set the new file seek position
-		LARGE_INTEGER filePointer;
-		filePointer.QuadPart = (LONGLONG)position;
-		SetFilePointerEx(_fileHandle, filePointer, NULL, FILE_BEGIN);
+		_fileHandle.Seek((long long)position, FileHandle::SeekOrigin::Begin);
 	}
 }
 

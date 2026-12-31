@@ -53,55 +53,52 @@ bool File::Open(const std::wstring& filename, OpenMode openMode, CreateMode crea
 		Close();
 	}
 
-	// Build our parameters for CreateFile
-	DWORD shareMode;
-	DWORD desiredAccess;
-	DWORD creationDisposition;
-
-	// Process the openMode parameter
+	// Process the requested open mode
+	bool readAccess;
+	bool writeAccess;
 	switch (openMode)
 	{
 	case OpenMode::ReadOnly:
-		desiredAccess = GENERIC_READ;
-		shareMode = FILE_SHARE_READ;
+		readAccess = true;
+		writeAccess = false;
 		break;
 	case OpenMode::WriteOnly:
-		desiredAccess = GENERIC_WRITE;
-		shareMode = 0;
+		readAccess = false;
+		writeAccess = true;
 		break;
 	case OpenMode::ReadAndWrite:
-		desiredAccess = GENERIC_READ | GENERIC_WRITE;
-		shareMode = 0;
+		readAccess = true;
+		writeAccess = true;
 		break;
 	default:
 		return false;
 	}
 
-	// Process the createMode parameter
+	// Process the requested creation mode
+	FileHandle::Disposition disposition;
 	switch (createMode)
 	{
 	case CreateMode::Open: // Open an existing file. Fails if the file doesn't exist.
-		creationDisposition = OPEN_EXISTING;
+		disposition = FileHandle::Disposition::OpenExisting;
 		break;
 	case CreateMode::OpenAlways: // Open an existing file. If the file doesn't exist, create it.
-		creationDisposition = OPEN_ALWAYS;
+		disposition = FileHandle::Disposition::OpenAlways;
 		break;
 	case CreateMode::Create: // Create a new file. Truncates the file if it exists.
-		creationDisposition = CREATE_ALWAYS;
+		disposition = FileHandle::Disposition::CreateAlways;
 		break;
 	case CreateMode::CreateNew: // Create a new file. Fails if the file already exists.
-		creationDisposition = CREATE_NEW;
+		disposition = FileHandle::Disposition::CreateNew;
 		break;
 	case CreateMode::Overwrite: // The file must exist, and will be truncated.
-		creationDisposition = TRUNCATE_EXISTING;
+		disposition = FileHandle::Disposition::TruncateExisting;
 		break;
 	default:
 		return false;
 	}
 
-	// Try and open a new file handle
-	_fileHandle = CreateFile(filename.c_str(), desiredAccess, shareMode, NULL, creationDisposition, 0, NULL);
-	if (_fileHandle == INVALID_HANDLE_VALUE)
+	// Attempt to open the target file
+	if (!_fileHandle.Open(filename, readAccess, writeAccess, disposition))
 	{
 		return false;
 	}
@@ -132,7 +129,7 @@ void File::Close()
 
 		// Close the file
 		_fileOpen = false;
-		CloseHandle(_fileHandle);
+		_fileHandle.Close();
 	}
 }
 
@@ -204,9 +201,7 @@ bool File::ReadBinary(void* rawData, SizeType bytesToRead)
 				// another read operation to follow this one, which will be performed from
 				// the same file data location this attempted read operation was performed
 				// from.
-				LARGE_INTEGER relativeFilePointer;
-				relativeFilePointer.QuadPart = -((LONGLONG)bytesToReadFromBuffer);
-				SetFilePointerEx(_fileHandle, relativeFilePointer, NULL, FILE_CURRENT);
+				_fileHandle.Seek(-((long long)bytesToReadFromBuffer), FileHandle::SeekOrigin::Current);
 
 				// Since the read operation failed, set the result to false.
 				result = false;
@@ -286,19 +281,18 @@ bool File::ReadBinaryUnbuffered(void* rawData, SizeType bytesToRead)
 		return false;
 	}
 
-	DWORD bytesToReadAsDWORD = (DWORD)bytesToRead;
-	DWORD bytesRead = 0;
-	BOOL readFileReturn = ReadFile(_fileHandle, rawData, bytesToReadAsDWORD, &bytesRead, NULL);
+	unsigned int bytesRead = 0;
+	bool readSucceeded = _fileHandle.Read(rawData, (unsigned int)bytesToRead, bytesRead);
 	// If we only managed to read part of the requested data, restore the original stream
 	// position, and return false.
-	if ((bytesRead > 0) && (bytesRead != bytesToReadAsDWORD))
+	if ((bytesRead > 0) && (bytesRead != (unsigned int)bytesToRead))
 	{
 		SetStreamPos(GetStreamPos() - (SizeType)bytesRead);
 		return false;
 	}
 	// Return true if the read was successful, and we read the same number of bytes that
 	// were requested.
-	return (readFileReturn != 0) && (bytesRead == bytesToRead);
+	return readSucceeded && (bytesRead == bytesToRead);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -309,19 +303,18 @@ bool File::WriteBinaryUnbuffered(const void* rawData, SizeType bytesToWrite)
 		return false;
 	}
 
-	DWORD bytesToWriteAsDWORD = (DWORD)bytesToWrite;
-	DWORD bytesWritten = 0;
-	BOOL writeFileReturn = WriteFile(_fileHandle, rawData, bytesToWriteAsDWORD, &bytesWritten, NULL);
+	unsigned int bytesWritten = 0;
+	bool writeSucceeded = _fileHandle.Write(rawData, (unsigned int)bytesToWrite, bytesWritten);
 	// If we only managed to write part of the supplied data, restore the original stream
 	// position, and return false.
-	if ((bytesWritten > 0) && (bytesWritten != bytesToWriteAsDWORD))
+	if ((bytesWritten > 0) && (bytesWritten != (unsigned int)bytesToWrite))
 	{
 		SetStreamPos(GetStreamPos() - (SizeType)bytesWritten);
 		return false;
 	}
 	// Return true if the write was successful, and we wrote the same number of bytes that
 	// were supplied.
-	return (writeFileReturn != 0) && (bytesWritten == bytesToWrite);
+	return writeSucceeded && (bytesWritten == bytesToWrite);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -346,10 +339,7 @@ bool File::EmptyDataBuffer()
 		// that we're up to in the buffer.
 		if (_bytesRemainingInBuffer > 0)
 		{
-			LARGE_INTEGER relativeFilePointer;
-			relativeFilePointer.QuadPart = -((LONGLONG)_bytesRemainingInBuffer);
-			BOOL setFilePointerExReturn = SetFilePointerEx(_fileHandle, relativeFilePointer, NULL, FILE_CURRENT);
-			result &= (setFilePointerExReturn != 0);
+			result &= _fileHandle.Seek(-((long long)_bytesRemainingInBuffer), FileHandle::SeekOrigin::Current);
 		}
 	}
 
@@ -374,13 +364,13 @@ bool File::PrepareDataBufferForReads()
 		// Read a new page into the data buffer. If there are not enough bytes remaining in
 		// the file, the number returned in bytesRead will be less than the amount
 		// requested in bytesToRead.
-		DWORD bytesToRead = (DWORD)_bufferSize;
-		DWORD bytesRead = 0;
-		BOOL readFileReturn = ReadFile(_fileHandle, (void*)_fileBuffer, bytesToRead, &bytesRead, NULL);
+		unsigned int bytesToRead = (unsigned int)_bufferSize;
+		unsigned int bytesRead = 0;
+		bool readSucceeded = _fileHandle.Read((void*)_fileBuffer, bytesToRead, bytesRead);
 
 		// If there was an error performing the read operation, we empty the buffer and
 		// return false.
-		if (readFileReturn == 0)
+		if (!readSucceeded)
 		{
 			_bufferPosOffset = 0;
 			_bytesRemainingInBuffer = 0;

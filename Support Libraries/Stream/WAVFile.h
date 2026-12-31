@@ -2,7 +2,9 @@
 #ifndef __WAVFILE_H__
 #define __WAVFILE_H__
 #include <string>
-#include "WindowsSupport/WindowsSupport.pkg"
+#include "FileHandle.h"
+#include <cstring>
+#include <stdint.h>
 namespace Stream {
 
 class WAVFile :public Stream<IStreamNonSeekable>
@@ -110,6 +112,10 @@ private:
 	inline bool ReadBinary(void* rawData, SizeType bytesToRead);
 	inline bool WriteBinary(const void* rawData, SizeType bytesToWrite);
 	inline bool WriteBinaryUnbuffered(const void* rawData, SizeType bytesToWrite);
+#ifdef EXODUS_NO_WIN32
+	inline bool ReadWaveHeaders();
+	inline bool WriteWaveHeaders(uint32_t dataSize);
+#endif
 
 	// Data buffer functions
 	inline bool EmptyDataBuffer();
@@ -117,11 +123,26 @@ private:
 private:
 	// File handling
 	bool _fileOpen;
+#ifndef EXODUS_NO_WIN32
 	HMMIO _mmioHandle;
 	MMCKINFO _riffChunk;
 	MMCKINFO _fmtChunk;
 	MMCKINFO _dataChunk;
 	WAVEFORMATEX _waveHeader;
+#else
+	struct WaveHeader
+	{
+		uint16_t wFormatTag;
+		uint16_t nChannels;
+		uint32_t nSamplesPerSec;
+		uint32_t nAvgBytesPerSec;
+		uint16_t nBlockAlign;
+		uint16_t wBitsPerSample;
+	};
+	FileHandle _fileHandle;
+	WaveHeader _waveHeader;
+	bool _createdFile;
+#endif
 	bool _waveHeaderLoaded;
 	SizeType _savedSampleCount;
 
