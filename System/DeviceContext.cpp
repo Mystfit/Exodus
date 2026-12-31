@@ -490,7 +490,10 @@ void DeviceContext::ExecuteWorkerThreadStep()
 	std::unique_lock<std::mutex> lock(_executeThreadMutex);
 	_executeThreadRunningState = true;
 	_executeThreadReady.notify_all();
-	if (_timesliceCompleted)
+	// Note that both of these conditions must be checked each time before waiting. A request to
+	// stop may be sent while the lock is released at the end of a timeslice, before this thread
+	// starts to wait, in which case we'd never be notified about it.
+	while (_executeWorkerThreadActive && _timesliceCompleted)
 	{
 		_executeTaskSent.wait(lock);
 	}
@@ -518,7 +521,7 @@ void DeviceContext::ExecuteWorkerThreadStep()
 		WakeSuspendedDevicesIfRequired();
 		lock.lock();
 		_executeCompletionStateChanged.notify_all();
-		if (_timesliceCompleted)
+		while (_executeWorkerThreadActive && _timesliceCompleted)
 		{
 			_executeTaskSent.wait(lock);
 		}
@@ -533,7 +536,7 @@ void DeviceContext::ExecuteWorkerThreadStepWithDependencies()
 	std::unique_lock<std::mutex> lock(_executeThreadMutex);
 	_executeThreadRunningState = true;
 	_executeThreadReady.notify_all();
-	if (_timesliceCompleted)
+	while (_executeWorkerThreadActive && _timesliceCompleted)
 	{
 		_executeTaskSent.wait(lock);
 	}
@@ -569,7 +572,7 @@ void DeviceContext::ExecuteWorkerThreadStepWithDependencies()
 		WakeSuspendedDevicesIfRequired();
 		lock.lock();
 		_executeCompletionStateChanged.notify_all();
-		if (_timesliceCompleted)
+		while (_executeWorkerThreadActive && _timesliceCompleted)
 		{
 			_executeTaskSent.wait(lock);
 		}
@@ -619,13 +622,13 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 
 	// Wait for a new execute task to be sent from the command thread to both our
 	// target devices
-	if (device1->_executeWorkerThreadActive && device1->_timesliceCompleted)
+	while (device1->_executeWorkerThreadActive && device1->_timesliceCompleted)
 	{
 		lock2.unlock();
 		device1->_executeTaskSent.wait(lock1);
 		lock2.lock();
 	}
-	if (device2->_executeWorkerThreadActive && device2->_timesliceCompleted)
+	while (device2->_executeWorkerThreadActive && device2->_timesliceCompleted)
 	{
 		lock1.unlock();
 		device2->_executeTaskSent.wait(lock2);
@@ -906,7 +909,7 @@ void DeviceContext::ExecuteWorkerThreadTimeslice()
 	std::unique_lock<std::mutex> lock(_executeThreadMutex);
 	_executeThreadRunningState = true;
 	_executeThreadReady.notify_all();
-	if (_timesliceCompleted)
+	while (_executeWorkerThreadActive && _timesliceCompleted)
 	{
 		_executeTaskSent.wait(lock);
 	}
@@ -925,7 +928,7 @@ void DeviceContext::ExecuteWorkerThreadTimeslice()
 		WakeSuspendedDevicesIfRequired();
 		lock.lock();
 		_executeCompletionStateChanged.notify_all();
-		if (_timesliceCompleted)
+		while (_executeWorkerThreadActive && _timesliceCompleted)
 		{
 			_executeTaskSent.wait(lock);
 		}
@@ -940,7 +943,7 @@ void DeviceContext::ExecuteWorkerThreadTimesliceWithDependencies()
 	std::unique_lock<std::mutex> lock(_executeThreadMutex);
 	_executeThreadRunningState = true;
 	_executeThreadReady.notify_all();
-	if (_timesliceCompleted)
+	while (_executeWorkerThreadActive && _timesliceCompleted)
 	{
 		_executeTaskSent.wait(lock);
 	}
@@ -970,7 +973,7 @@ void DeviceContext::ExecuteWorkerThreadTimesliceWithDependencies()
 		WakeSuspendedDevicesIfRequired();
 		lock.lock();
 		_executeCompletionStateChanged.notify_all();
-		if (_timesliceCompleted)
+		while (_executeWorkerThreadActive && _timesliceCompleted)
 		{
 			_executeTaskSent.wait(lock);
 		}
