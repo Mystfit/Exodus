@@ -2389,8 +2389,13 @@ void System::ExecuteThread()
 	// lost in the event of a rollback.
 	_executionManager.Commit();
 
-	// Notify any waiting threads that the system is now started
-	_notifySystemStarted.notify_all();
+	// Notify any waiting threads that the system is now started. Note that we need to obtain
+	// the lock here, to ensure the thread which started the system is already waiting for this
+	// notification.
+	{
+		std::unique_lock<std::mutex> lock(_systemStateMutex);
+		_notifySystemStarted.notify_all();
+	}
 
 	// Main system loop
 	double accumulatedExecutionTime = 0;
