@@ -1,4 +1,5 @@
-# Builds the emulation core and a test program without a user interface. The user interface isn't supported on Linux.
+# Builds the emulation core and a test program without a user interface. This doesn't use the Win32 API, or the replacement for it
+# which is part of the macOS port.
 #     cmake -S Platform/Linux -B build-linux -G Ninja -DCMAKE_CXX_COMPILER=clang++ && cmake --build build-linux
 cmake_minimum_required(VERSION 3.20)
 project(ExodusLinux CXX)
@@ -27,18 +28,17 @@ find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
 get_filename_component(EXODUS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
-set(WIN32COMPAT_DIR "${EXODUS_DIR}/Platform/MacOS/Win32Compat")
 
-# The Linux directory must come first, as it replaces some of the headers from the macOS port
 add_library(ExodusCommon INTERFACE)
-target_include_directories(ExodusCommon INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/Compat/include" "${WIN32COMPAT_DIR}/include"
-	"${EXODUS_DIR}/Support Libraries" "${EXODUS_DIR}/ExodusSDK" "${EXODUS_DIR}/Devices")
-target_compile_definitions(ExodusCommon INTERFACE _STATICLIB EX_DLLINTERFACE UNICODE _UNICODE)
+target_include_directories(ExodusCommon INTERFACE "${EXODUS_DIR}/Support Libraries" "${EXODUS_DIR}/ExodusSDK" "${EXODUS_DIR}/Devices")
+target_compile_definitions(ExodusCommon INTERFACE _STATICLIB EX_DLLINTERFACE EXODUS_NO_WIN32)
 target_compile_options(ExodusCommon INTERFACE -fms-extensions -w)
 target_link_libraries(ExodusCommon INTERFACE Threads::Threads)
 
 function(exodus_library name directory)
 	file(GLOB sources CONFIGURE_DEPENDS "${EXODUS_DIR}/${directory}/*.cpp")
+	# These are only used by the existing user interface
+	list(FILTER sources EXCLUDE REGEX "/(WindowFunctions|ViewBase|ViewPresenterBase)\\.cpp$")
 	add_library(${name} STATIC ${sources})
 	target_link_libraries(${name} PUBLIC ExodusCommon ${ARGN})
 endfunction()
@@ -59,12 +59,12 @@ exodus_library(GenericAccess "ExodusSDK/GenericAccess" ThreadLib)
 exodus_library(Processor "ExodusSDK/Processor" Device GenericAccess Stream ThreadLib)
 
 # Plugins may contain unrelated types with the same name, so each one is a separate module which is loaded with RTLD_LOCAL.
-# They refer to user interface functions which don't exist here. This is only safe because nothing calls them.
 function(exodus_plugin name directory)
 	file(GLOB sources CONFIGURE_DEPENDS "${EXODUS_DIR}/${directory}/*.cpp")
 	list(FILTER sources EXCLUDE REGEX "System/(OldDataRemapTable|VideoBuffer)\\.cpp$")
 	add_library(${name} MODULE ${sources})
 	target_link_libraries(${name} PRIVATE ${ARGN})
+	target_link_options(${name} PRIVATE LINKER:--no-undefined)
 	set_target_properties(${name} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")
 	set_property(GLOBAL APPEND PROPERTY EXODUS_PLUGINS ${name})
 endfunction()
@@ -78,11 +78,9 @@ foreach(device SN76489 YM2612)
 	exodus_plugin(${device} "Devices/${device}" Processor GenericAccess Device ThreadLib Debug Stream AudioStream)
 endforeach()
 
-add_executable(exodus-headless Headless/Main.cpp Headless/SilentAudio.cpp "${WIN32COMPAT_DIR}/src/Kernel.cpp"
-	"${EXODUS_DIR}/Exodus/DeviceInfo.cpp" "${EXODUS_DIR}/Exodus/SystemInfo.cpp")
-target_include_directories(exodus-headless PRIVATE "${EXODUS_DIR}/Exodus" "${WIN32COMPAT_DIR}/src")
+add_executable(exodus-headless Headless/Main.cpp "${EXODUS_DIR}/Exodus/DeviceInfo.cpp" "${EXODUS_DIR}/Exodus/SystemInfo.cpp")
+target_include_directories(exodus-headless PRIVATE "${EXODUS_DIR}/Exodus")
 target_compile_definitions(exodus-headless PRIVATE EXODUS_MODULE_DIR="${EXODUS_DIR}/Data/Modules")
 target_link_libraries(exodus-headless PRIVATE SystemInterface HierarchicalStorage ThreadLib Stream ${CMAKE_DL_LIBS})
-target_link_options(exodus-headless PRIVATE -rdynamic LINKER:--unresolved-symbols=ignore-all LINKER:-z,lazy)
 get_property(EXODUS_PLUGINS GLOBAL PROPERTY EXODUS_PLUGINS)
 add_dependencies(exodus-headless ${EXODUS_PLUGINS})

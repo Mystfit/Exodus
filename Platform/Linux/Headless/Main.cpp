@@ -6,17 +6,17 @@
 #include "315-5313/IS315_5313.h"
 #include "DeviceInfo.h"
 #include "SystemInfo.h"
-#include "SilentAudio.h"
-#include "Text.h"
+#include "DataConversion/DataConversion.pkg"
 #include <dlfcn.h>
 #include <limits.h>
-#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/resource.h>
 #include <unistd.h>
+#include <atomic>
 #include <chrono>
 #include <string>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -36,6 +36,41 @@ public:
 	virtual bool WaitUntilViewOpened(IViewPresenter&) { return true; }
 	virtual void WaitUntilViewClosed(IViewPresenter&) { }
 };
+
+// Counts the audio it receives, and optionally saves it. Audio never limits the speed of emulation.
+class HeadlessAudioOutput :public IAudioOutput
+{
+public:
+	HeadlessAudioOutput(const std::wstring& path, unsigned int channelCount, unsigned int samplesPerSec)
+	:_channelCount(channelCount)
+	{
+		if (path.empty()) return;
+		_file.SetDataFormat(channelCount, 16, samplesPerSec);
+		if (!_file.Open(path, Stream::WAVFile::OpenMode::WriteOnly, Stream::WAVFile::CreateMode::Create)) fprintf(stderr, "Could not create %s\n", UTF16ToUTF8(path).c_str());
+	}
+
+	virtual void PlaySamples(const short* samples, unsigned int frameCount)
+	{
+		totalFrameCount += frameCount;
+		std::unique_lock<std::mutex> lock(_mutex);
+		if (!_file.IsOpen()) return;
+		for (unsigned int i = 0; i < (frameCount * _channelCount); ++i) _file.WriteData(samples[i]);
+	}
+
+	void CloseFile()
+	{
+		std::unique_lock<std::mutex> lock(_mutex);
+		_file.Close();
+	}
+
+	static std::atomic<unsigned long long> totalFrameCount;
+
+private:
+	unsigned int _channelCount;
+	std::mutex _mutex;
+	Stream::WAVFile _file;
+};
+std::atomic<unsigned long long> HeadlessAudioOutput::totalFrameCount;
 
 class HeadlessInterface :public IGUIExtensionInterface
 {
@@ -75,11 +110,21 @@ public:
 	{
 		Stream::File* file = new Stream::File();
 		if (file->Open(path, Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open)) return file;
-		fprintf(stderr, "Could not open %s\n", ToUTF8(path.Get().c_str()).c_str());
+		fprintf(stderr, "Could not open %s\n", UTF16ToUTF8(path.Get()).c_str());
 		delete file;
 		return nullptr;
 	}
 	virtual void DeleteFileStream(Stream::IStream* stream) const { delete stream; }
+
+	virtual IAudioOutput* CreateAudioOutput(unsigned int channelCount, unsigned int samplesPerSec)
+	{
+		std::wstring path = audioPath.empty()? std::wstring(): (audioPath + L"." + std::to_wstring(audioOutputs.size() + 1) + L".wav");
+		audioOutputs.push_back(new HeadlessAudioOutput(path, channelCount, samplesPerSec));
+		return audioOutputs.back();
+	}
+
+	std::wstring audioPath;
+	std::vector<HeadlessAudioOutput*> audioOutputs; // These belong to the devices, which are never deleted
 
 private:
 	mutable HeadlessViewManager _viewManager;
@@ -161,7 +206,7 @@ static bool WriteROMModule(const std::string& romPath, const std::string& module
 static bool LoadMegaDrive(ISystemGUIInterface& system, const std::string& romPath)
 {
 	ISystemGUIInterface::ConnectorMappingList connections;
-	if (!system.LoadModule(FromUTF8(EXODUS_MODULE_DIR "/Sega Mega Drive 1600.xml"), connections)) return false;
+	if (!system.LoadModule(UTF8ToUTF16(EXODUS_MODULE_DIR "/Sega Mega Drive 1600.xml"), connections)) return false;
 	std::list<unsigned int> connectorIDs = system.GetConnectorIDs();
 	for (unsigned int connectorID : connectorIDs)
 	{
@@ -174,7 +219,7 @@ static bool LoadMegaDrive(ISystemGUIInterface& system, const std::string& romPat
 	}
 
 	std::string modulePath = "/tmp/exodus-headless-" + std::to_string(getpid()) + ".xml";
-	bool result = WriteROMModule(romPath, modulePath) && system.LoadModule(FromUTF8(modulePath.c_str()), connections);
+	bool result = WriteROMModule(romPath, modulePath) && system.LoadModule(UTF8ToUTF16(modulePath.c_str()), connections);
 	unlink(modulePath.c_str());
 	return result;
 }
@@ -234,6 +279,7 @@ static int Run(int argc, char** argv)
 {
 	unsigned int frameCount = 120;
 	double step = 0;
+	std::string audioPath;
 	bool testState = false;
 	bool verbose = false;
 	std::vector<const char*> paths;
@@ -242,18 +288,20 @@ static int Run(int argc, char** argv)
 		std::string argument = argv[i];
 		if ((argument == "--frames") && ((i + 1) < argc)) frameCount = (unsigned int)atoi(argv[++i]);
 		else if ((argument == "--step") && ((i + 1) < argc)) step = atof(argv[++i]);
+		else if ((argument == "--audio") && ((i + 1) < argc)) audioPath = argv[++i];
 		else if (argument == "--state") testState = true;
 		else if (argument == "--verbose") verbose = true;
 		else paths.push_back(argv[i]);
 	}
 	if (paths.size() != 2)
 	{
-		fprintf(stderr, "usage: exodus-headless [--frames count] [--step milliseconds] [--state] [--verbose] rom.bin picture.ppm\n");
+		fprintf(stderr, "usage: exodus-headless [--frames count] [--step milliseconds] [--audio path] [--state] [--verbose] rom.bin picture.ppm\n");
 		return 2;
 	}
 
 	// Create the system, and connect a console and the ROM
 	HeadlessInterface gui;
+	gui.audioPath = UTF8ToUTF16(audioPath);
 	void* systemPlugin = LoadPlugin("System");
 	bool (*getSystemEntry)(unsigned int, ISystemInfo&) = (systemPlugin != nullptr)? (bool (*)(unsigned int, ISystemInfo&))dlsym(systemPlugin, "GetSystemEntry"): nullptr;
 	SystemInfo systemInfo;
@@ -268,7 +316,7 @@ static int Run(int argc, char** argv)
 	if (verbose || !loaded)
 	{
 		std::vector<ISystemGUIInterface::SystemLogEntry> log = system.GetEventLog();
-		for (const ISystemGUIInterface::SystemLogEntry& entry : log) fprintf(stderr, "%s\n", ToUTF8(entry.text.c_str()).c_str());
+		for (const ISystemGUIInterface::SystemLogEntry& entry : log) fprintf(stderr, "%s\n", UTF16ToUTF8(entry.text).c_str());
 	}
 	IS315_5313* vdp = nullptr;
 	std::list<IDevice*> devices = system.GetLoadedDevices();
@@ -294,30 +342,29 @@ static int Run(int argc, char** argv)
 	{
 		std::string statePath = std::string(paths[1]) + ".state.zip";
 		double times[3] = {GetSeconds()};
-		bool saved = system.SaveState(FromUTF8(statePath.c_str()), ISystemGUIInterface::FileType::ZIP, false);
+		bool saved = system.SaveState(UTF8ToUTF16(statePath.c_str()), ISystemGUIInterface::FileType::ZIP, false);
 		times[1] = GetSeconds();
 		RunFrames(system, *vdp, 30, (step > 0)? step: 5, 60);
 		result = SavePicture(*vdp, (std::string(paths[1]) + ".continued.ppm").c_str()) && result;
 		double loadStart = GetSeconds();
-		bool restored = system.LoadState(FromUTF8(statePath.c_str()), ISystemGUIInterface::FileType::ZIP, false);
+		bool restored = system.LoadState(UTF8ToUTF16(statePath.c_str()), ISystemGUIInterface::FileType::ZIP, false);
 		times[2] = GetSeconds();
 		RunFrames(system, *vdp, 30, (step > 0)? step: 5, 60);
 		result = SavePicture(*vdp, (std::string(paths[1]) + ".restored.ppm").c_str()) && result && saved && restored;
 		fprintf(stderr, "state: saved %s in %.0f ms, loaded %s in %.0f ms\n", saved? "ok": "FAILED", (times[1] - times[0]) * 1000, restored? "ok": "FAILED", (times[2] - loadStart) * 1000);
 	}
 
+	for (HeadlessAudioOutput* output : gui.audioOutputs) output->CloseFile();
+
 	rusage usage;
 	getrusage(RUSAGE_SELF, &usage);
-	fprintf(stderr, "%u frames, %.1f fps, %llu bytes of audio, %ld MB of memory\n", framesDone, (elapsedTime > 0)? measuredFrames / elapsedTime: 0.0, GetAudioBytesReceived(), usage.ru_maxrss / 1024);
+	fprintf(stderr, "%u frames, %.1f fps, %llu audio samples, %ld MB of memory\n", framesDone, (elapsedTime > 0)? measuredFrames / elapsedTime: 0.0, HeadlessAudioOutput::totalFrameCount.load(), usage.ru_maxrss / 1024);
 	return result? 0: 1;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 int main(int argc, char** argv)
 {
-	// Exodus removes characters from its files which the current locale can't print, and the default locale only has ASCII
-	setlocale(LC_CTYPE, "C.UTF-8");
-
 	// Some threads are never stopped, so don't run the destructors for static objects which they may be using. That could wait
 	// forever.
 	int result = Run(argc, argv);

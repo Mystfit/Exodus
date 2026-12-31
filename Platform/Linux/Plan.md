@@ -1,14 +1,16 @@
-# Plan: Linux library and libretro core
+# Plan: Exodus on Linux
 
 This is a handover for whoever continues this work. It was written on 2026-12-31, on the `linux-support` branch, which starts from
-`macos-port`. Read [Readme.md](Readme.md) first. Update the status table and the handover section as you go.
+`macos-port`. The goal and order were changed the same day, after the owner asked for a full Linux version. Read
+[Readme.md](Readme.md) first. Update the status table and the handover section as you go.
 
 ## Goal
 
-1. **A core library for Linux** which has no user interface code, runs one frame at a time, and gives correct, repeatable results.
-2. **A libretro core** built on that library.
-3. Later, access to the debugger features (breakpoints, registers, memory, VDP views) from other programs. Libretro has no
-   standard way to offer these, so they belong in the library.
+1. **A complete Linux version of Exodus**, with video, sound, controllers and the debugger. It uses SDL3 and Dear ImGui instead of
+   another set of replacements for Windows functions.
+2. **A core with no user interface code** which that version, a libretro core and the test program can all share.
+3. **A libretro core**, for playing games in RetroArch and similar programs.
+4. Later, the same SDL3 version on macOS and Windows, once it has everything the current ones do.
 
 The Windows and macOS versions must keep working. Nothing here should change how they behave.
 
@@ -17,14 +19,24 @@ The Windows and macOS versions must keep working. Nothing here should change how
 | Stage | Work | Status |
 | --- | --- | --- |
 | 0 | Prove that the core runs on Linux | Done |
-| 1 | Core library without Win32 | Not started |
-| 2 | Run exactly one frame | Not started. The cause of the current problem is known. |
-| 3 | Libretro core | Not started |
-| 4 | Save states in memory | Not started |
-| 5 | Speed, memory and accuracy | Not started |
-| 6 | Debugger interface | Not started. Agree the scope with the owner first. |
+| 1 | Core without Win32 | Done, except for the items left open below |
+| 2 | Playable SDL3 program | Not started. A throwaway prototype worked. |
+| 3 | Debugger windows | Not started |
+| 4 | Run exactly one frame | Not started. The cause of the current problem is known. |
+| 5 | Libretro core | Not started. Needs stage 4. |
+| 6 | Save states in memory | Not started |
+| 7 | Speed, memory and accuracy | Not started |
+| 8 | Move macOS and Windows to the SDL3 version | Not started. Ask the owner first. |
 
-Stage 2 doesn't depend on stage 1, and is the best place to start: the tests for every other stage need exact frames.
+## Why SDL3 and Dear ImGui
+
+| Option | Decision |
+| --- | --- |
+| SDL3 and Dear ImGui | **Chosen.** SDL3 covers windows, input, controllers and sound on all three systems. ImGui draws the debugger windows inside one main window, so it doesn't depend on placing separate windows, which Wayland doesn't allow. Both have permissive licences. |
+| Replace the Win32 calls again | Rejected. The macOS layer took a lot of code, and Linux would need its own version of all of it. |
+| Only libretro | Rejected as the main version, because it has no way to show the debugger. It's still planned as a second one. |
+| Qt | Rejected. It could work, but it's a much larger dependency, and every view would still need rewriting. |
+| Wine | Rejected. That runs the Windows version, and doesn't give us a Linux one. |
 
 ## What is known
 
@@ -42,7 +54,7 @@ Measured on a Ryzen 5 7640U with the test program from this branch, unless state
 It uses nearly 3 processor cores and about 510MB of memory. With one core it still ran a game at 98 fps (measured once).
 
 **Accuracy.** All five test ROMs show the right effects: 512 colours from palette changes on every line, 164 with shadow/highlight,
-160 sprites, and direct color DMA. The stray dots from palette changes during active display appear too. One result is wrong; see stage 5.
+160 sprites, and direct color DMA. The stray dots from palette changes during active display appear too. One result is wrong; see stage 7.
 
 **Test ROMs.** The owner has them in `test-roms/`, which isn't committed. Ask if it's missing.
 
@@ -54,13 +66,21 @@ It uses nearly 3 processor cores and about 510MB of memory. With one core it sti
 | `4-direct-color-dma.bin` | 496 colours, the same in every frame |
 | `5-sprite-reuse.bin` | 160 squares in two groups of five rows, the same in every frame |
 
-## Stage 1: core library without Win32
+## Stage 1: core without Win32
 
-- [ ] Remove Win32 from the core. In `Devices` and `System`, only these files mention it: each plugin's `interface.cpp` (version
-      information), `S315_5313.h`, `System.h`, `DeviceContext.h`, `DeviceContext.inl` and `ExecutionManager.h`. Most of the need comes
-      from `Support Libraries/WindowsSupport`, which mixes path functions with window functions. Split it.
-- [ ] Replace the borrowed `Kernel.cpp` and `AppleShims.h` with standard C++ for threads, files and events.
-- [ ] Put an interface in front of `AudioStream`, so that a host can receive the samples. It's used in `YM2612.cpp` and `SN76489.cpp`.
+`EXODUS_NO_WIN32` is the switch. When it's defined, nothing includes `windows.h`, and the core uses standard C++ and POSIX. When it
+isn't, as on Windows and macOS, files, audio and the user interface use the same functions as before. Locks, timers and timestamps
+now use standard C++ everywhere.
+
+- [x] Threads, locks, timers and dates (`ThreadLib`), files (`Stream/FileHandle.h`), WAV files, and paths (`WindowsSupport`).
+- [x] `IAudioOutput`: a host can receive the samples from each device, by implementing `CreateAudioOutput` in `IGUIExtensionInterface`.
+      If it doesn't, Windows and macOS use `waveOut` as before, and Linux is silent.
+- [x] Loading modules no longer depends on the locale when `EXODUS_NO_WIN32` is defined.
+- [x] The linker rejects unresolved symbols, and nothing comes from `Platform/MacOS`.
+
+These were part of the original plan for this stage, but the SDL3 version doesn't need them. The libretro core does, so do them
+before stage 5:
+
 - [ ] Link the system and devices into one library. Things to watch for:
   - `ExecuteTime`, `EffectiveAddress`, `NEG` and `NOP` are defined by both the M68000 and Z80 plugins. Linking them together would
     silently mix them up. Put each device in its own namespace.
@@ -68,15 +88,46 @@ It uses nearly 3 processor cores and about 510MB of memory. With one core it sti
     date and refers to functions which no longer exist.
 - [ ] Embed `Sega Mega Drive 1600.xml` and the controller modules, and load ROMs from memory. `WriteROMModule` in `Main.cpp` writes a
       temporary file at the moment.
-- [ ] Stop depending on the locale. `HierarchicalStorageTree::LoadData` uses `iswprint`, which removes every non-ASCII character unless
-      the program has set a UTF-8 locale, so a ROM in a folder called "é" isn't found. The test program calls `setlocale`, but a
-      library can't change that for its host.
-- [ ] Remove `--unresolved-symbols=ignore-all` from the build.
+- [ ] Remove the image libraries from the core. The VDP and `System` still use them for screenshots.
 
-**Done when:** the library links with no unresolved symbols and without OpenGL, image libraries or anything from
-`Platform/MacOS`, and the five test ROMs give the same pictures as before.
+**Checked:** four test ROMs (1, 3, 4 and 5) give the same pictures as before, at three different lengths. The original Linux build, which used the
+macOS compatibility layer, still builds from the changed source and gives the same pictures too. A generated ROM plays 440 Hz on each
+sound chip, and the right frequency arrives through `IAudioOutput`.
 
-## Stage 2: run exactly one frame
+## Stage 2: playable SDL3 program
+
+- [ ] A new program in its own folder, such as `Platform/SDL`, as it isn't only for Linux. It implements `IGUIExtensionInterface`, as
+      `Headless/Main.cpp` does.
+- [ ] Video: copy the last complete frame from the VDP to a texture, with the correct aspect ratio.
+- [ ] Sound: one SDL audio stream for each device, which SDL mixes. Drop audio when running too fast, and fill gaps when running
+      too slowly.
+- [ ] Keyboard and controllers. `System::TranslateKeyCode` only understands Windows key codes, so convert SDL's keys to
+      `ISystemDeviceInterface::KeyCode` in the program.
+- [ ] Load ROMs from a file dialog, the command line, and by dropping a file on the window. Detect the region.
+- [ ] Save states, settings, and backup RAM.
+
+**Done when:** games can be played for 30 minutes on Wayland and X11, with sound and a controller.
+
+The prototype ran at about 60 fps with the disassembly and register windows open, but only with SDL's offscreen video and dummy
+audio. A real window, audible sound and a controller haven't been tried.
+
+## Stage 3: debugger windows
+
+There are 28 existing views. Two shared interfaces cover many of them, so start with general windows for those:
+
+- `GenericAccess` describes registers as pages of named values.
+- `IProcessor` gives disassembly, breakpoints, watchpoints, the call stack and trace.
+
+- [ ] Processors: disassembly, registers, breakpoints, stepping.
+- [ ] Memory viewer and editor.
+- [ ] VDP: palettes, VRAM, planes, sprites, and pixel information.
+- [ ] YM2612 and SN76489.
+- [ ] Remove `HWND` from the shared interfaces, or leave `IUIManager` and `ViewBase` to the old versions. They're the only shared
+      interfaces which contain one, and they're excluded when `EXODUS_NO_WIN32` is defined.
+
+**Done when:** everything in the existing debugger can be done in the new one.
+
+## Stage 4: run exactly one frame
 
 **The problem.** `System::ExecuteSystemStep` starts every device thread, advances, then stops them all again. Stopping during a frame
 loses sprites from the rest of that frame. With `5-sprite-reuse.bin`, 7 of 10 frames were wrong with 5ms steps. Running freely, all 10
@@ -97,12 +148,12 @@ It isn't on this branch, because it needs a proper design: the experiment never 
 
 **Done when:** that test passes 20 times in a row, and no frame needs more than one call.
 
-## Stage 3: libretro core
+## Stage 5: libretro core
 
 - [ ] Use `libretro.h` from libretro-common, which has a permissive licence.
 - [ ] `retro_run`: read input, run one frame, send the picture and that frame's audio. Video is XRGB8888. The width can change
       between 256 and 320 during a frame, and interlaced frames and borders need a decision.
-- [ ] Audio: the YM2612 (stereo) and SN76489 (mono) each create their own 48kHz stream. Mix them into one, and send the right
+- [ ] Audio: the YM2612 (stereo) and SN76489 (mono) each have their own 48kHz `IAudioOutput`. Mix them into one, and send the right
       number of samples for each frame.
 - [ ] Input: 3 and 6 button controllers, using the existing modules.
 - [ ] Region, from the ROM header with an option to override it. PAL needs `retro_get_system_av_info` to report 50 fps.
@@ -115,7 +166,7 @@ It isn't on this branch, because it needs a proper design: the experiment never 
 **Done when:** games run in RetroArch for 30 minutes with no audio dropouts, and a ROM can be loaded and unloaded 20 times without a
 crash or growing memory use.
 
-## Stage 4: save states in memory
+## Stage 6: save states in memory
 
 States are saved as XML in a ZIP file: 17KB, 25-65ms to save and 10-30ms to load. That's too slow for rewind or run-ahead, which need
 several each frame.
@@ -123,12 +174,12 @@ several each frame.
 - [ ] Fix the messages after loading: "Failed to find matching line state change in RevokeSetLineState". They come from comparing a saved
       `AccessTime` with a recalculated one for exact equality. One possible cause is that the time loses precision when it's written as text.
 - [ ] Add a binary format with a fixed maximum size, for `retro_serialize`. Keep the existing format for the application.
-- [ ] Make loading exact. With the stage 2 experiment, four of the five test cases resumed with identical pictures (ROMs 1, 3 and 5, and a
+- [ ] Make loading exact. With the stage 4 experiment, four of the five test cases resumed with identical pictures (ROMs 1, 3 and 5, and a
       game). ROM 2 didn't: its stray dots moved, so timing isn't restored exactly.
 
 **Done when:** each test ROM gives the same 60 frames after loading a state as it did the first time.
 
-## Stage 5: speed, memory and accuracy
+## Stage 7: speed, memory and accuracy
 
 - [ ] **Direct color DMA is too slow**, at about 30 fps. It needs 60. Profile it before changing anything.
 - [ ] **Direct color DMA isn't steady.** The picture moves 6 pixels sideways on every other frame. It's steady in BlastEm, and that's how
@@ -140,11 +191,10 @@ several each frame.
 
 **Done when:** all five test ROMs run at full speed, and known problems are listed in the readme.
 
-## Stage 6: debugger interface
+## Stage 8: macOS and Windows
 
-The owner wants to use Exodus's debugger from another program. Devices already expose their state through `GenericAccess`, and the
-views are separate extensions, so this should be possible without the existing windows. Agree the scope first. It will probably include:
-pause, step, breakpoints and watchpoints, registers, memory, and VDP palettes, tiles, planes and sprites.
+Both keep their current versions until the SDL3 one can replace them. Then `Platform/MacOS/Win32Compat` can be removed. Each needs
+testing on a real machine, so agree the timing with the owner first.
 
 ## Rules
 
@@ -157,13 +207,13 @@ pause, step, breakpoints and watchpoints, registers, memory, and VDP palettes, t
 
 ## Questions for the owner
 
-- Should Linux also get the full user interface? It would need a replacement for the parts of the macOS port which use Cocoa. This plan
-  assumes not.
 - Should the general fixes be offered to the original project?
 
 ## Handover
 
-- **Last worked on:** stage 0.
-- **Next:** stage 2, then stage 1.
-- **Not checked:** that Windows and macOS still build with this branch. The changes outside `Platform/Linux` are small: `<cmath>` in two files, and
-  the thread name function in `Threading.cpp`.
+- **Last worked on:** stage 1. It isn't committed yet.
+- **Next:** stage 2.
+- **Not checked:** that Windows and macOS still build. Stage 1 changed shared code, so build both before merging. On Linux, the shared
+  and user interface source passes a syntax check against the macOS headers, apart from five files which failed before too. Nothing has
+  been compiled with Visual Studio.
+- Plugins need rebuilding, because `ISystemDeviceInterface` has a new function.
