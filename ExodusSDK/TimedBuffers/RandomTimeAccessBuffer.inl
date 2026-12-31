@@ -1041,6 +1041,7 @@ bool RandomTimeAccessBuffer<DataType, TimesliceType>::LoadState(IHierarchicalSto
 	{
 		TimesliceEntry timesliceEntry;
 		timesliceEntry.timesliceLength = i->timesliceLength;
+		timesliceEntry.committed = true;
 		_timesliceList.push_back(timesliceEntry);
 		i->timesliceLoad = (++_timesliceList.rbegin()).base();
 	}

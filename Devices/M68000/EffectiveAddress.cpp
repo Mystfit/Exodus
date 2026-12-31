@@ -669,6 +669,10 @@ unsigned int EffectiveAddress::GetTargetOriginalMemoryReadSize(M68000* cpu, Bitc
 bool EffectiveAddress::IsTargetUnmodifiedFromMemoryReadV2(M68000* cpu, unsigned int& sourceMemoryAddress, bool& dataIsOffset, unsigned int& offsetBaseAddress, unsigned int& dataSize) const
 {
 	bool targetUnmodified = false;
+	sourceMemoryAddress = 0;
+	dataIsOffset = false;
+	offsetBaseAddress = 0;
+	dataSize = 0;
 	switch (_mode)
 	{
 	default:

@@ -16,7 +16,7 @@ Processor::Processor(const std::wstring& implementationName, const std::wstring&
 _clockSpeed(0), _reportedClockSpeed(0), _clockSpeedOverridden(false),
 _traceLogEnabled(false), _traceLogToFile(false), _traceLogDisassemble(false), _traceLogLength(2000), _traceLogLastModifiedToken(0),
 _stackDisassemble(false), _callStackLastModifiedToken(0), _stepOver(false), _stepOut(false),
-_breakOnNextOpcode(false), _breakpointExists(false), _watchpointExists(false)
+_breakOnNextOpcode(false), _breakpointExists(false), _watchpointExists(false), _transientBreakpointExists(false)
 {
 	// Initialize active disassembly info
 	_activeDisassemblyAnalysis = new ActiveDisassemblyAnalysisData();

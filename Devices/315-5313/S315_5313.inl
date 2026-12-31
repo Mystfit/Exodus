@@ -283,7 +283,7 @@ struct S315_5313::SpriteCellDisplayCacheEntry
 struct S315_5313::SpritePixelBufferEntry
 {
 	SpritePixelBufferEntry()
-	:spriteMappingData(32, 0)
+	:paletteLine(0), paletteIndex(0), layerPriority(false), entryWritten(false), patternRowNo(0), patternColumnNo(0), spriteTableEntryNo(0), spriteTableEntryAddress(0), spriteMappingData(32, 0), spriteCellWidth(0)
 	{ }
 
 	unsigned int paletteLine;

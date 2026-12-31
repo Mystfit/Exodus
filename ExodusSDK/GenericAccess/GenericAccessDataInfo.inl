@@ -9,6 +9,7 @@ GenericAccessDataInfo::GenericAccessDataInfo(T id, IGenericAccessDataValue::Data
 {
 	// Initialize the general data info to defaults
 	_lockingSupported = false;
+	_highlightUsed = false;
 	_readOnly = false;
 
 	// Initialize the display mode state to defaults
