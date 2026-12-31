@@ -1,10 +1,11 @@
-# Builds Exodus for Linux, using SDL and Dear ImGui, and a test program without a user interface. This doesn't use the Win32 API, or
+# Builds Exodus for Linux, using SDL and Dear ImGui, a libretro core, and a test program without a user interface. This doesn't use the Win32 API, or
 # the replacement for it which is part of the macOS port.
 #     cmake -S Platform/Linux -B build-linux -G Ninja -DCMAKE_CXX_COMPILER=clang++ && cmake --build build-linux
 cmake_minimum_required(VERSION 3.20)
 project(ExodusLinux CXX)
 
-option(EXODUS_BUILD_SDL "Build the application. Without this, only the test program is built, and SDL isn't needed." ON)
+option(EXODUS_BUILD_SDL "Build the application. Without this, SDL isn't needed." ON)
+option(EXODUS_BUILD_LIBRETRO "Build the libretro core. This compiles the plugins again." ON)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	message(FATAL_ERROR "This build only supports Linux.")
@@ -69,6 +70,22 @@ function(exodus_plugin name directory)
 	target_link_options(${name} PRIVATE LINKER:--no-undefined)
 	set_target_properties(${name} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")
 	set_property(GLOBAL APPEND PROPERTY EXODUS_PLUGINS ${name})
+
+	# The libretro core has every plugin in one library, so give the names which they share a different prefix in each one. The functions
+	# are declared in BuiltInPlugins.cpp. The rest are the classes which the processors both have.
+	if(EXODUS_BUILD_LIBRETRO)
+		string(REPLACE "-" "_" prefix "Plugin_${name}")
+		add_library(${name}-builtin OBJECT ${sources})
+		target_link_libraries(${name}-builtin PRIVATE ${ARGN})
+		foreach(shared GetDeviceEntry GetSystemEntry GetInterfaceVersion)
+			target_compile_definitions(${name}-builtin PRIVATE ${shared}=${prefix}_${shared})
+		endforeach()
+		if(name MATCHES "^(M68000|Z80)$")
+			foreach(shared NOP NEG ExecuteTime EffectiveAddress)
+				target_compile_definitions(${name}-builtin PRIVATE ${shared}=${prefix}_${shared})
+			endforeach()
+		endif()
+	endif()
 endfunction()
 
 exodus_plugin(System "System" SystemInterface ThreadLib HierarchicalStorage Image ZIP Debug Stream)
@@ -103,6 +120,48 @@ enable_testing()
 add_test(NAME host COMMAND exodus-host-test)
 add_test(NAME debugger COMMAND exodus-debugger-test)
 add_test(NAME frame COMMAND exodus-frame-test)
+
+if(EXODUS_BUILD_LIBRETRO)
+	# Put the modules in the core too
+	set(builtInModules "${CMAKE_CURRENT_BINARY_DIR}/BuiltInModules.cpp")
+	set(moduleData "")
+	set(moduleList "")
+	set(moduleCount 0)
+	foreach(name "Sega Mega Drive 1600.xml" "Sega Mega Drive 3 Button Controller.xml" "Sega Mega Drive 6 Button Controller.xml")
+		set(module "${EXODUS_DIR}/Data/Modules/${name}")
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${module}")
+		file(READ "${module}" data HEX)
+		string(REGEX REPLACE "(..)" "0x\\1," data "${data}")
+		string(APPEND moduleData "static const unsigned char Module${moduleCount}[] = {${data}};\n")
+		string(APPEND moduleList "\t{\"${name}\", Module${moduleCount}, sizeof(Module${moduleCount})},\n")
+		math(EXPR moduleCount "${moduleCount} + 1")
+	endforeach()
+	file(CONFIGURE OUTPUT "${builtInModules}" @ONLY CONTENT "// The build creates this from Data/Modules
+#include \"BuiltInFiles.h\"
+@moduleData@const BuiltInModule BuiltInModules[] =
+{
+@moduleList@};
+const size_t BuiltInModuleCount = @moduleCount@;
+")
+
+	file(GLOB sources CONFIGURE_DEPENDS "${EXODUS_DIR}/Platform/Libretro/*.cpp")
+	add_library(exodus_libretro MODULE ${sources} "${builtInModules}")
+	foreach(plugin ${EXODUS_PLUGINS})
+		target_link_libraries(exodus_libretro PRIVATE ${plugin}-builtin)
+		target_sources(exodus_libretro PRIVATE $<TARGET_OBJECTS:${plugin}-builtin>)
+	endforeach()
+	target_link_libraries(exodus_libretro PRIVATE EmulatorHost)
+	target_include_directories(exodus_libretro PRIVATE "${EXODUS_DIR}/Platform/Libretro")
+	target_compile_definitions(exodus_libretro PRIVATE EXODUS_LIBRETRO_VERSION="2.1")
+	target_link_options(exodus_libretro PRIVATE LINKER:--no-undefined "LINKER:--version-script=${EXODUS_DIR}/Platform/Libretro/exports.map")
+	set_target_properties(exodus_libretro PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+	set_property(TARGET exodus_libretro APPEND PROPERTY LINK_DEPENDS "${EXODUS_DIR}/Platform/Libretro/exports.map")
+	configure_file("${EXODUS_DIR}/Platform/Libretro/exodus_libretro.info" "${CMAKE_BINARY_DIR}/exodus_libretro.info" COPYONLY)
+
+	exodus_program(exodus-libretro-test Tests/LibretroTest.cpp)
+	add_dependencies(exodus-libretro-test exodus_libretro)
+	add_test(NAME libretro COMMAND exodus-libretro-test)
+endif()
 
 if(EXODUS_BUILD_SDL)
 	find_package(SDL3 REQUIRED)

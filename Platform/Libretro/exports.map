@@ -1,0 +1,5 @@
+# Only these are visible, so that nothing else in the core can be confused with the same name in the frontend
+{
+	global: retro_*;
+	local: *;
+};

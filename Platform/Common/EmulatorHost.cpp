@@ -40,6 +40,9 @@ static const wchar_t* const ROMExtensions[] = {L"bin", L"gen", L"md"};
 static const wchar_t ArchivePathSeparator = L'|';
 static const unsigned int MaximumROMSize = 0x400000;
 
+// States which don't use a file are given to the system with this name
+static const char* const MemoryStatePath = "/Memory/State";
+
 // This only exists so that RunFrame always returns, in nanoseconds. The longest possible frame is 512 lines, or about 33ms, with the
 // 240 line mode on an NTSC console.
 static const double MaximumRunFrameTime = 100000000.0;
@@ -52,7 +55,23 @@ EmulatorHost::EmulatorHost(const Configuration& configuration)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
+EmulatorHost::~EmulatorHost()
+{
+	Shutdown();
+	if (_system != nullptr)
+	{
+		_deleteSystem(_system);
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // Setup
+//----------------------------------------------------------------------------------------------------------------------
+void EmulatorHost::AddFile(const std::string& path, std::vector<unsigned char> data)
+{
+	_files[UTF8ToUTF16(path)] = std::move(data);
+}
+
 //----------------------------------------------------------------------------------------------------------------------
 bool EmulatorHost::Fail(const std::string& message) const
 {
@@ -67,38 +86,50 @@ const std::string& EmulatorHost::GetErrorMessage() const
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void* EmulatorHost::LoadPlugin(const std::string& name) const
+bool EmulatorHost::LoadPlugin(const std::string& name, Plugin& plugin) const
 {
-	// Plugins contain unrelated types with the same names, so their symbols must be kept separate
-	void* plugin = dlopen((_configuration.pluginDirectory + "/" + name + ".so").c_str(), RTLD_LAZY | RTLD_LOCAL);
-	if (plugin == nullptr)
+	if (_configuration.findPlugin)
 	{
-		_errorMessage = dlerror();
-		return nullptr;
+		if (!_configuration.findPlugin(name, plugin))
+		{
+			return Fail("There's no plugin called " + name);
+		}
 	}
-	unsigned int (*getInterfaceVersion)() = (unsigned int (*)())dlsym(plugin, "GetInterfaceVersion");
-	if ((getInterfaceVersion == nullptr) || (getInterfaceVersion() != EXODUS_INTERFACEVERSION))
+	else
 	{
-		_errorMessage = "The plugin " + name + " is from a different version of Exodus";
-		dlclose(plugin);
-		return nullptr;
+		// Plugins contain unrelated types with the same names, so their symbols must be kept separate
+		plugin.handle = dlopen((_configuration.pluginDirectory + "/" + name + ".so").c_str(), RTLD_LAZY | RTLD_LOCAL);
+		if (plugin.handle == nullptr)
+		{
+			return Fail(dlerror());
+		}
+		plugin.getInterfaceVersion = (unsigned int (*)())dlsym(plugin.handle, "GetInterfaceVersion");
+		plugin.getDeviceEntry = (bool (*)(unsigned int, IDeviceInfo&))dlsym(plugin.handle, "GetDeviceEntry");
+		plugin.getSystemEntry = (bool (*)(unsigned int, ISystemInfo&))dlsym(plugin.handle, "GetSystemEntry");
 	}
-	return plugin;
+	if ((plugin.getInterfaceVersion == nullptr) || (plugin.getInterfaceVersion() != EXODUS_INTERFACEVERSION))
+	{
+		if (plugin.handle != nullptr)
+		{
+			dlclose(plugin.handle);
+		}
+		return Fail("The plugin " + name + " is from a different version of Exodus");
+	}
+	return true;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 bool EmulatorHost::LoadDevicePlugin(const std::string& name)
 {
-	void* plugin = LoadPlugin(name);
-	if (plugin == nullptr)
+	Plugin plugin;
+	if (!LoadPlugin(name, plugin))
 	{
 		return false;
 	}
-	bool (*getDeviceEntry)(unsigned int, IDeviceInfo&) = (bool (*)(unsigned int, IDeviceInfo&))dlsym(plugin, "GetDeviceEntry");
 	DeviceInfo info;
-	for (unsigned int i = 0; (getDeviceEntry != nullptr) && getDeviceEntry(i, info); ++i)
+	for (unsigned int i = 0; (plugin.getDeviceEntry != nullptr) && plugin.getDeviceEntry(i, info); ++i)
 	{
-		if (!_system->RegisterDevice(info, (AssemblyHandle)plugin))
+		if (!_system->RegisterDevice(info, (AssemblyHandle)plugin.handle))
 		{
 			return Fail("A device in the plugin " + name + " could not be registered");
 		}
@@ -117,27 +148,30 @@ bool EmulatorHost::Start()
 	}
 
 	// Create the system
-	void* systemPlugin = LoadPlugin("System");
-	if (systemPlugin == nullptr)
+	Plugin systemPlugin;
+	if (!LoadPlugin("System", systemPlugin))
 	{
 		return false;
 	}
-	bool (*getSystemEntry)(unsigned int, ISystemInfo&) = (bool (*)(unsigned int, ISystemInfo&))dlsym(systemPlugin, "GetSystemEntry");
 	SystemInfo systemInfo;
-	if ((getSystemEntry == nullptr) || !getSystemEntry(0, systemInfo))
+	if ((systemPlugin.getSystemEntry == nullptr) || !systemPlugin.getSystemEntry(0, systemInfo))
 	{
 		return Fail("The System plugin doesn't contain a system");
 	}
 	_system = systemInfo.GetAllocator()(*this);
+	_deleteSystem = systemInfo.GetDestructor();
 	_system->SetThrottlingState(_configuration.enableThrottling);
 
 	// RunFrame needs this. SendButtonChanges doesn't send anything while the system is stopped, so a paused game still ignores input.
 	_system->SetAcceptInputWhenStoppedState(true);
 	_system->SetRunWhenProgramModuleLoadedState(false);
 	_system->SetEnablePersistentState(_configuration.enableBackupRAMFiles);
-	std::wstring captureDirectory = GetGlobalPreferencePathCaptures();
-	CreateDirectory(captureDirectory, true);
-	_system->SetCapturePath(captureDirectory);
+	if (!_configuration.captureDirectory.empty() || !_configuration.dataDirectory.empty())
+	{
+		std::wstring captureDirectory = GetGlobalPreferencePathCaptures();
+		CreateDirectory(captureDirectory, true);
+		_system->SetCapturePath(captureDirectory);
+	}
 
 	// Load each device, and connect them to form the console
 	for (const char* name : {"315-5313", "M68000", "MD1600IO", "Memory", "SN76489", "YM2612", "Z80"})
@@ -296,28 +330,22 @@ bool EmulatorHost::LoadROM(const std::string& path)
 		}
 	}
 
-	// Write a module definition for the ROM
+	// Create a module definition for the ROM
 	HierarchicalStorageTree tree;
 	MegaDriveROMModule::Build(pathUTF16, name, header, tree.GetRootNode());
-	std::wstring moduleDirectory = UTF8ToUTF16(_configuration.dataDirectory + "/AutoGenerated");
-	std::wstring modulePath = PathCombinePaths(moduleDirectory, name + L".xml");
+	std::string modulePath = _configuration.dataDirectory + "/AutoGenerated/" + UTF16ToUTF8(name) + ".xml";
+	Stream::Buffer module(Stream::IStream::TextEncoding::UTF8, 0);
+	module.InsertByteOrderMark();
+	if (!tree.SaveTree(module))
 	{
-		Stream::File file(Stream::IStream::TextEncoding::UTF8);
-		if (!CreateDirectory(moduleDirectory, true) || !file.Open(modulePath, Stream::File::OpenMode::WriteOnly, Stream::File::CreateMode::Create))
-		{
-			return Fail("Could not create " + UTF16ToUTF8(modulePath));
-		}
-		file.InsertByteOrderMark();
-		if (!tree.SaveTree(file))
-		{
-			return Fail("Could not write to " + UTF16ToUTF8(modulePath));
-		}
+		return Fail("Could not create the module for " + UTF16ToUTF8(name));
 	}
+	AddFile(modulePath, std::vector<unsigned char>(module.GetRawBuffer(), module.GetRawBuffer() + module.Size()));
 
 	// Load the module. A ROM only selects a region if it needs a specific one, so return to the default first.
 	UnloadROM();
 	SelectConsoleSettingOption(L"Region", L"U");
-	if (!LoadModule(UTF16ToUTF8(modulePath), CartridgePortName, _romModuleID))
+	if (!LoadModule(modulePath, CartridgePortName, _romModuleID))
 	{
 		return false;
 	}
@@ -365,6 +393,21 @@ void EmulatorHost::UnloadROM()
 		_romModuleID = 0;
 		_romName.clear();
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool EmulatorHost::TurnOn()
+{
+	// The system does this before it loads a state, so load one with nothing in it
+	HierarchicalStorageTree tree;
+	tree.GetRootNode().SetName(L"State");
+	Stream::Buffer state(Stream::IStream::TextEncoding::UTF8, 0);
+	state.InsertByteOrderMark();
+	bool result = tree.SaveTree(state);
+	AddFile(MemoryStatePath, std::vector<unsigned char>(state.GetRawBuffer(), state.GetRawBuffer() + state.Size()));
+	result = result && _system->LoadState(UTF8ToUTF16(MemoryStatePath), ISystemGUIInterface::FileType::XML, false);
+	_files.erase(UTF8ToUTF16(MemoryStatePath));
+	return result || Fail("Could not turn the console on");
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -806,6 +849,25 @@ bool EmulatorHost::LoadState(const std::string& path, bool debuggerState)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+bool EmulatorHost::SaveState(std::vector<unsigned char>& data)
+{
+	Stream::Buffer buffer(0);
+	bool result = _system->SaveStateToStream(buffer, false);
+	_resendButtons = true;
+	data.assign(buffer.GetRawBuffer(), buffer.GetRawBuffer() + buffer.Size());
+	return result || Fail("Could not save the state");
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool EmulatorHost::LoadState(const void* data, size_t size)
+{
+	AddFile(MemoryStatePath, std::vector<unsigned char>((const unsigned char*)data, (const unsigned char*)data + size));
+	bool result = LoadState(MemoryStatePath);
+	_files.erase(UTF8ToUTF16(MemoryStatePath));
+	return result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // Breakpoint files
 //----------------------------------------------------------------------------------------------------------------------
 // A processor's part of a debugger state contains these. It only changes the settings which are present, so with everything else
@@ -1106,7 +1168,7 @@ Marshal::Ret<std::vector<std::wstring>> EmulatorHost::PathSplitElements(const Ma
 	std::wstring remainingPath = path;
 	std::vector<std::wstring> elements;
 	size_t separator;
-	while (((separator = remainingPath.find(ArchivePathSeparator)) != std::wstring::npos) && (access(UTF16ToUTF8(remainingPath).c_str(), F_OK) != 0))
+	while (((separator = remainingPath.find(ArchivePathSeparator)) != std::wstring::npos) && (_files.count(remainingPath) == 0) && (access(UTF16ToUTF8(remainingPath).c_str(), F_OK) != 0))
 	{
 		elements.push_back(remainingPath.substr(0, separator));
 		remainingPath.erase(0, separator + 1);
@@ -1119,14 +1181,28 @@ Marshal::Ret<std::vector<std::wstring>> EmulatorHost::PathSplitElements(const Ma
 Stream::IStream* EmulatorHost::OpenExistingFileForRead(const Marshal::In<std::wstring>& path) const
 {
 	std::vector<std::wstring> pathElements = PathSplitElements(path);
-	std::unique_ptr<Stream::File> file(new Stream::File());
-	if (!file->Open(pathElements.front(), Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open))
+	std::unique_ptr<Stream::IStream> stream;
+	std::map<std::wstring, std::vector<unsigned char>>::const_iterator memoryFile = _files.find(pathElements.front());
+	if (memoryFile != _files.end())
 	{
-		return nullptr;
+		stream.reset(new Stream::Buffer(0));
+		if (!memoryFile->second.empty() && !stream->WriteData(memoryFile->second.data(), (Stream::IStream::SizeType)memoryFile->second.size()))
+		{
+			return nullptr;
+		}
+		stream->SetStreamPos(0);
+	}
+	else
+	{
+		std::unique_ptr<Stream::File> file(new Stream::File());
+		if (!file->Open(pathElements.front(), Stream::File::OpenMode::ReadOnly, Stream::File::CreateMode::Open))
+		{
+			return nullptr;
+		}
+		stream = std::move(file);
 	}
 
 	// Each of the other elements is the name of a file inside the previous one
-	std::unique_ptr<Stream::IStream> stream = std::move(file);
 	for (size_t i = 1; i < pathElements.size(); ++i)
 	{
 		ZIPArchive archive;

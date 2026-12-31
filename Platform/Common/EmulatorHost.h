@@ -25,9 +25,17 @@ public:
 	enum class Button { Up, Down, Left, Right, A, B, C, Start, X, Y, Z, Mode, Count };
 
 	// Structures
+	struct Plugin
+	{
+		unsigned int (*getInterfaceVersion)() = nullptr;
+		bool (*getDeviceEntry)(unsigned int entryNo, IDeviceInfo& entry) = nullptr;
+		bool (*getSystemEntry)(unsigned int entryNo, ISystemInfo& entry) = nullptr;
+		void* handle = nullptr;
+	};
 	struct Configuration
 	{
 		std::string pluginDirectory;
+		std::function<bool(const std::string& name, Plugin& plugin)> findPlugin; // For plugins which are part of the program, instead of the directory
 		std::string moduleDirectory; // Contains the definitions of the console and controllers
 		std::string dataDirectory;   // Generated files are stored here, and the other files if they don't have a directory
 		std::string backupRAMDirectory;
@@ -40,6 +48,10 @@ public:
 public:
 	// Constructors
 	EmulatorHost(const Configuration& configuration);
+	~EmulatorHost();
+
+	// Provides a file which isn't on the disk. Opening this path, or a file inside it if it's an archive, uses the data.
+	void AddFile(const std::string& path, std::vector<unsigned char> data);
 
 	// Setup. If any of these fail, GetErrorMessage describes the problem. Shutdown saves backup RAM, so always call it.
 	bool Start();
@@ -52,6 +64,10 @@ public:
 	bool LoadROM(const std::string& path);
 	bool FindROMsInArchive(const std::string& archivePath, std::vector<std::string>& romPaths) const;
 	void UnloadROM();
+
+	// After loading a ROM, the console isn't turned on until it first runs, which replaces the contents of its memory. This turns it on
+	// without running anything, so that its memory can be changed first.
+	bool TurnOn();
 	bool IsROMLoaded() const;
 	const std::string& GetROMName() const;
 
@@ -96,6 +112,10 @@ public:
 	// instead of the state of the console, including breakpoints, so loading one replaces those.
 	bool SaveState(const std::string& path, bool debuggerState = false);
 	bool LoadState(const std::string& path, bool debuggerState = false);
+
+	// The same as a compressed state of the console, without using a file
+	bool SaveState(std::vector<unsigned char>& data);
+	bool LoadState(const void* data, size_t size);
 
 	// Saves only the breakpoints and watchpoints. If there aren't any, this deletes the file instead. Loading replaces the current
 	// ones, and if the file doesn't exist or can't be read, there won't be any.
@@ -160,7 +180,7 @@ private:
 
 private:
 	bool Fail(const std::string& message) const;
-	void* LoadPlugin(const std::string& name) const;
+	bool LoadPlugin(const std::string& name, Plugin& plugin) const;
 	bool LoadDevicePlugin(const std::string& name);
 	bool LoadModule(const std::string& path, const std::wstring& portName, unsigned int& moduleID);
 	bool GetConsoleSetting(const std::wstring& name, unsigned int& settingID, ModuleSettingInfo& info) const;
@@ -176,7 +196,9 @@ private:
 private:
 	Configuration _configuration;
 	mutable std::string _errorMessage;
+	std::map<std::wstring, std::vector<unsigned char>> _files;
 	ISystemGUIInterface* _system = nullptr;
+	void (*_deleteSystem)(ISystemGUIInterface* system) = nullptr;
 	IS315_5313* _vdp = nullptr;
 	unsigned int _consoleModuleID = 0;
 	unsigned int _romModuleID = 0;
