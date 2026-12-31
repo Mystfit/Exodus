@@ -15,7 +15,8 @@ ctest --test-dir build-linux
 
 | CMake option | Purpose |
 | --- | --- |
-| `-DEXODUS_BUILD_SDL=OFF` | Only build the programs without a window. SDL3 and Dear ImGui aren't needed. |
+| `-DEXODUS_BUILD_SDL=OFF` | Don't build the application. SDL3 and Dear ImGui aren't needed. |
+| `-DEXODUS_BUILD_LIBRETRO=OFF` | Don't build the libretro core, which compiles the plugins a second time |
 | `-DFETCHCONTENT_SOURCE_DIR_IMGUI=path` | Use a copy of Dear ImGui which has already been downloaded |
 
 ## Playing games
@@ -92,6 +93,27 @@ These work in every window:
 - Values can be changed while a game is running, but it may write over them straight away.
 - A watchpoint only checks the address where an access starts. A long write to FF0064 doesn't count as an access to FF0066.
 
+## Playing games in RetroArch
+
+The build also makes a libretro core, for playing games in RetroArch or another libretro frontend. It doesn't have the debugger yet.
+
+```bash
+retroarch -L build-linux/exodus_libretro.so game.bin
+```
+
+To add it to RetroArch's menus, copy `exodus_libretro.so` to its core folder, and `exodus_libretro.info` to its core info folder. The core is one
+file, and doesn't need the `plugins` and `Modules` folders.
+
+| RetroPad | Mega Drive |
+| --- | --- |
+| Y, B, A | A, B, C |
+| L, X, R | X, Y, Z |
+| Select | Mode |
+
+- The region and borders are in Core Options. The 3 button controller is in Controls, for games which don't work with 6 buttons.
+- RetroArch keeps the backup RAM and states, so they're separate from the application's.
+- Rewind, run-ahead and netplay aren't supported.
+
 ## Running without a window
 
 ```bash
@@ -120,10 +142,12 @@ When running freely it usually stops a few frames late. It doesn't save backup R
 | `../Common/Picture`, `../Common/Settings` | Copy the picture from the VDP, and keep settings in a file |
 | `../Debugger` | The debugger windows. `Debugger` manages them, and they're in the files ending in `Window` or `Windows`. They don't use SDL: what they need from the program is in `IDebuggerPlatform`. |
 | `../SDL` | The application: window, sound, input and menus |
+| `../Libretro` | The libretro core. `Core` has the functions a frontend calls. |
 | `Headless/Main.cpp` | The program without a window |
 | `Tests/HostTest.cpp` | Checks controllers, regions, resets, states, backup RAM, ZIP files and the boot ROM, using ROMs which it generates |
 | `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints, debugger states and the trace |
 | `Tests/FrameTest.cpp` | Checks running one frame at a time. `exodus-frame-test Tests/FrameChecksums.txt rom.bin...` compares 100 frames of the test ROMs, and checks that running freely gives the same pictures. |
+| `Tests/LibretroTest.cpp` | Checks the libretro core. `exodus-libretro-test rom.bin...` compares its pictures with the ones from the plugins. |
 
 The build defines `EXODUS_NO_WIN32`. Shared code then uses standard C++ and POSIX instead of the Win32 API, and leaves out the
 existing user interface. Nothing comes from the macOS port. The linker rejects unresolved symbols, so a new use of a Win32 function

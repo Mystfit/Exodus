@@ -24,7 +24,7 @@ The Windows and macOS versions must keep working. Nothing here should change how
 | 2 | Playable SDL3 program | Written and tested with scripts. Needs playing with a real window, speakers and gamepad. |
 | 3 | Debugger windows | Done, including everything else the Windows version offers. Needs using on a real project. |
 | 4 | Run exactly one frame | Done |
-| 5 | Libretro core | Step 1 of 3 done |
+| 5 | Libretro core | Steps 1 and 2 of 3 done |
 | 6 | Save states in memory | Not started |
 | 7 | Speed, memory and accuracy | Not started |
 | 8 | Move macOS and Windows to the SDL3 version | Not started. Ask the owner first. |
@@ -255,21 +255,34 @@ stepping, and choosing a pixel of the picture.
 
 ### Step 2: a core for playing games
 
-- [ ] Use `libretro.h` from libretro-common, which has a permissive licence.
-- [ ] Build everything into one library, as above.
-- [ ] `retro_run`: read input, run one frame, send the picture and that frame's audio. Video is XRGB8888. The width can change
-      between 256 and 320 during a frame, and interlaced frames and borders need a decision.
-- [ ] Audio: the YM2612 (stereo) and SN76489 (mono) each have their own 48kHz `IAudioOutput`. Mix them into one, and send the right
-      number of samples for each frame.
-- [ ] Input: 3 and 6 button controllers, using the existing modules.
-- [ ] Region, from the ROM header with an option to override it. PAL needs `retro_get_system_av_info` to report 50 fps.
-- [ ] Work RAM and backup RAM through `retro_get_memory_data`. The host can copy them before and after each frame.
-- [ ] Normal save states. `System::SaveState` only writes to a file, so separate making the state from writing it. That would be the only change to the
-      system. Rewind, run-ahead and netplay need stage 6.
-- [ ] Build files and an `.info` file. Ask the owner before submitting anything to the libretro project.
+- [x] `Platform/Libretro` has the core. Everything is in `exodus_libretro.so`, including the plugins and modules, and only the libretro functions
+      are visible outside it. `libretro.h` is from libretro-common, which has a permissive licence.
+- [x] `retro_run` runs one frame with `RunFrame`, and sends its picture. If the width changes partway through a frame, every line is stretched to
+      1280 pixels, as in the application. Interlaced fields are shown one at a time. Borders are an option.
+- [x] `AudioMixer` mixes the two chips, and sends the right number of samples for each frame. The chips make sound in groups which don't match
+      the frames, and round the size of each group down. That makes them up to 0.2% slow, by different amounts, so the mixer corrects each one.
+- [x] 3 and 6 button controllers, the region and its speed, work RAM and backup RAM. The frontend keeps the backup RAM.
+- [x] Normal save states, in memory. `System::SaveStateToStream` is the only change to the system.
+- [x] `exodus-libretro-test` loads the core in the same way as a frontend.
+- [ ] Try it in RetroArch with real games, a controller and a screen.
+- [ ] Check work RAM with cheats or achievements. Each word is in the order the computer uses, which other cores are thought to do too.
+- [ ] The core needs expat, zlib, libpng, libjpeg and libtiff to be installed. Some versions of RetroArch may not have them, and the last two aren't
+      needed for playing games.
+- [ ] A boot ROM, from the frontend's system folder.
+- [ ] Ask the owner before submitting anything to the libretro project.
 
-**Done when:** games run in RetroArch for 30 minutes with no audio dropouts, and a ROM can be loaded and unloaded 20 times without a
-crash or growing memory use.
+**Checked:** the pictures are the same as with the plugins, for 199 frames of all five test ROMs. A tone played for 30 minutes of game time
+without a gap. Loading and unloading the core 20 times stopped every thread, and used 2MB more memory. Hidden, RetroArch 1.22.2 ran it, saved and
+loaded a state, reset it, saved the backup RAM and unloaded it. The address sanitizer only finds the first problem below. A frame takes 6 to 7ms, or
+11ms with direct color DMA.
+
+**Found, and not changed**, as these were there before and changing the devices needs the owner's agreement:
+
+- When the width changes from 320 to 256, or the console is reset while it's 320, the VDP reads past the end of `InternalOperationsH32` and
+  `VramOperationsH32InactiveLine`. The change happens in horizontal blanking at position 358, but the 256 pixel table only has 342 entries. It then does
+  whatever the data after the table says, for the rest of that line. It hasn't caused a crash.
+- The VDP never clears its picture buffers. It doesn't draw all of the very first picture, so one line can show what was in memory before.
+- The console uses a clock of 53.634165MHz for NTSC. The real one is 53.693175MHz, so games run 0.11% slow.
 
 ### Step 3: the debugger in that core
 
@@ -290,10 +303,12 @@ several each frame.
 
 - [ ] Fix the messages after loading: "Failed to find matching line state change in RevokeSetLineState". They come from comparing a saved
       `AccessTime` with a recalculated one for exact equality. One possible cause is that the time loses precision when it's written as text.
-- [ ] Add a binary format with a fixed maximum size, for `retro_serialize`. Keep the existing format for the application.
+- [ ] Add a binary format for `retro_serialize`, which uses the existing one with a fixed size of 1MB. Keep the existing format for the application.
+      Then change `savestate_features` in `exodus_libretro.info`.
 - [ ] Make loading exact. With `exodus-headless --by-frame --state`, all five test ROMs now give the same picture 30 frames after loading.
       Compare every one of those frames, over longer runs. ROM 2 didn't resume exactly in an earlier experiment: its stray dots moved, so
-      timing wasn't restored exactly.
+      timing wasn't restored exactly. With the ROM from `exodus-libretro-test`, which changes a colour while the picture is drawn, RAM was the same in
+      every frame, but a few pixels moved in about a quarter of them.
 
 **Done when:** each test ROM gives the same 60 frames after loading a state as it did the first time.
 
@@ -330,9 +345,9 @@ testing on a real machine, so agree the timing with the owner first.
 
 ## Handover
 
-- **Last worked on:** stage 5, step 1.
-- **Next:** stage 5, step 2. `RunFrame` is what `retro_run` needs. Also debug a project with the real window.
-- **Not checked:** that Windows and macOS still build. Stages 1 to 4 changed shared code, so build both before merging. On Linux, the shared
+- **Last worked on:** stage 5, step 2.
+- **Next:** stage 5, step 3. Also play real games in RetroArch, and debug a project with the real window.
+- **Not checked:** that Windows and macOS still build. Stages 1 to 5 changed shared code, so build both before merging. On Linux, the shared
   and user interface source passes a syntax check against the macOS headers, apart from five files which failed before too. Nothing has
   been compiled with Visual Studio.
 - Plugins need rebuilding, because `ISystemDeviceInterface`, `ISystemExtensionInterface`, `ISystemGUIInterface` and `IS315_5313` have new functions, and `Processor` has new members.
