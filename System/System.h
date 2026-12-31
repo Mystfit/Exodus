@@ -31,6 +31,9 @@ should be able to be sent to all devices simultaneously.
 #include <map>
 #include <mutex>
 #include <condition_variable>
+class HierarchicalStorageTree;
+class Image;
+class ZIPArchive;
 
 // Terminology:
 // Assembly  - An assembly (IE, a dll) which contains the definition of one or more devices
@@ -73,6 +76,7 @@ public:
 	// Savestate functions
 	virtual bool LoadState(const Marshal::In<std::wstring>& filePath, FileType fileType, bool debuggerState);
 	virtual bool SaveState(const Marshal::In<std::wstring>& filePath, FileType fileType, bool debuggerState);
+	virtual bool SaveStateToStream(Stream::IStream& target, bool debuggerState);
 	virtual Marshal::Ret<StateInfo> GetStateInfo(const Marshal::In<std::wstring>& filePath, FileType fileType) const;
 	virtual bool LoadModuleRelationshipsNode(IHierarchicalStorageNode& node, const Marshal::Out<ModuleRelationshipMap>& relationshipMap) const;
 	virtual void SaveModuleRelationshipsNode(IHierarchicalStorageNode& node, bool saveFilePathInfo = false, const Marshal::In<std::wstring>& relativePathBase = L"") const;
@@ -307,6 +311,8 @@ private:
 	unsigned int GetSystemSettingID(unsigned int moduleID, const std::wstring& systemSettingName) const;
 
 	// Savestate functions
+	bool BuildStateTree(HierarchicalStorageTree& tree, Image& screenshot, bool debuggerState) const;
+	bool BuildStateArchive(HierarchicalStorageTree& tree, Image& screenshot, bool screenshotPresent, ZIPArchive& archive, std::wstring& errorString) const;
 	bool LoadPersistentStateForModule(const std::wstring& filePath, unsigned int moduleID, FileType fileType, bool returnSuccessOnNoFilePresent);
 	bool SavePersistentStateForModule(const std::wstring& filePath, unsigned int moduleID, FileType fileType, bool generateNoFileIfNoContentPresent);
 	bool LoadSavedRelationshipMap(IHierarchicalStorageNode& node, SavedRelationshipMap& relationshipMap) const;

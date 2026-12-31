@@ -18,6 +18,9 @@
 // The longest timeslice to execute at once when running normally, in nanoseconds
 static const double MaximumTimeslice = 20000000.0;
 
+// The name of the screenshot which is saved with each state
+static const std::wstring StateScreenshotFileName = L"screenshot.png";
+
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
@@ -370,127 +373,21 @@ bool System::SaveState(const Marshal::In<std::wstring>& filePath, FileType fileT
 
 	// Create the new savestate XML tree
 	HierarchicalStorageTree tree;
-	tree.GetRootNode().SetName(L"State");
-
-	// Fill in general information about the savestate
-	IHierarchicalStorageNode& stateInfo = tree.GetRootNode().CreateChild(L"Info");
-	Timestamp timestamp = GetTimestamp();
-	stateInfo.CreateAttribute(L"CreationDate", timestamp.GetDate());
-	stateInfo.CreateAttribute(L"CreationTime", timestamp.GetTime());
-	stateInfo.CreateAttribute(L"DebuggerState", debuggerState);
 	Image screenshot;
-	bool screenshotPresent = false;
-	std::wstring screenshotFilename = L"screenshot.png";
-	if (!debuggerState)
-	{
-		for (DeviceArray::const_iterator i = _devices.begin(); i != _devices.end(); ++i)
-		{
-			screenshotPresent |= (*i)->GetTargetDevice().GetScreenshot(screenshot);
-		}
-		if (screenshotPresent)
-		{
-			stateInfo.CreateAttribute(L"Screenshot", screenshotFilename);
-		}
-	}
-
-	// Save the ModuleRelationships node
-	IHierarchicalStorageNode& moduleRelationshipsNode = tree.GetRootNode().CreateChild(L"ModuleRelationships");
-	SaveModuleRelationshipsNode(moduleRelationshipsNode);
-
-	// Save the system state to the XML tree
-	for (LoadedDeviceInfoList::const_iterator i = _loadedDeviceInfoList.begin(); i != _loadedDeviceInfoList.end(); ++i)
-	{
-		IHierarchicalStorageNode& node = tree.GetRootNode().CreateChild(L"Device");
-		node.CreateAttribute(L"Name", (*i).device->GetDeviceInstanceName());
-		node.CreateAttribute(L"ModuleID").SetValue((*i).moduleID);
-		if (debuggerState)
-		{
-			(*i).device->SaveDebuggerState(node);
-		}
-		else
-		{
-			(*i).device->SaveState(node);
-		}
-	}
+	bool screenshotPresent = BuildStateTree(tree, screenshot, debuggerState);
 
 	if (fileType == FileType::ZIP)
 	{
-		// Save the XML tree to a unicode buffer
-		Stream::Buffer buffer(Stream::IStream::TextEncoding::UTF8, 0);
-		buffer.InsertByteOrderMark();
-		if (!tree.SaveTree(buffer))
-		{
-			WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to save state to file " + filePath + L" because there was an error saving the xml tree. The xml error string is as follows: " + tree.GetErrorString()));
-			if (running)
-			{
-				RunSystem();
-			}
-			return false;
-		}
-
 		ZIPArchive archive;
-		ZIPFileEntry entry;
-		entry.SetFileName(L"save.xml");
-		buffer.SetStreamPos(0);
-		if (!entry.Compress(buffer))
+		std::wstring errorString;
+		if (!BuildStateArchive(tree, screenshot, screenshotPresent, archive, errorString))
 		{
-			WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to save state to file " + filePath + L" because there was an error compressing the save.xml file!"));
+			WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to save state to file " + filePath + L" because " + errorString));
 			if (running)
 			{
 				RunSystem();
 			}
 			return false;
-		}
-		archive.AddFileEntry(entry);
-
-		// Save external binary data to separate files
-		std::list<IHierarchicalStorageNode*> binaryList;
-		binaryList = tree.GetBinaryDataNodeList();
-		for (std::list<IHierarchicalStorageNode*>::iterator i = binaryList.begin(); i != binaryList.end(); ++i)
-		{
-			ZIPFileEntry binaryFileEntry;
-			std::wstring binaryFileName = (*i)->GetBinaryDataBufferName() + L".bin";
-			binaryFileEntry.SetFileName(binaryFileName);
-			Stream::IStream& binaryData = (*i)->GetBinaryDataBufferStream();
-			binaryData.SetStreamPos(0);
-			if (!binaryFileEntry.Compress(binaryData))
-			{
-				WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to save state to file " + filePath + L" because there was an error compressing the " + binaryFileName + L" file!"));
-				if (running)
-				{
-					RunSystem();
-				}
-				return false;
-			}
-			archive.AddFileEntry(binaryFileEntry);
-		}
-
-		// Add the screenshot file
-		if (screenshotPresent)
-		{
-			ZIPFileEntry screenshotFileEntry;
-			screenshotFileEntry.SetFileName(screenshotFilename);
-			Stream::Buffer screenshotFile(0);
-			if (!screenshot.SavePNGImage(screenshotFile))
-			{
-				WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to save state to file " + filePath + L" because there was an error creating the screenshot file with a file name of " + screenshotFilename + L"!"));
-				if (running)
-				{
-					RunSystem();
-				}
-				return false;
-			}
-			screenshotFile.SetStreamPos(0);
-			if (!screenshotFileEntry.Compress(screenshotFile))
-			{
-				WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to save state to file " + filePath + L" because there was an error compressing the " + screenshotFilename + L" file!"));
-				if (running)
-				{
-					RunSystem();
-				}
-				return false;
-			}
-			archive.AddFileEntry(screenshotFileEntry);
 		}
 
 		// Create the target file
@@ -587,7 +484,7 @@ bool System::SaveState(const Marshal::In<std::wstring>& filePath, FileType fileT
 		// Save the screenshot file
 		if (screenshotPresent)
 		{
-			std::wstring screenshotFilenameFull = fileName + L" - " + screenshotFilename;
+			std::wstring screenshotFilenameFull = fileName + L" - " + StateScreenshotFileName;
 			std::wstring screenshotFilePath = PathCombinePaths(fileDir, screenshotFilenameFull);
 			Stream::File screenshotFile;
 			if (!screenshotFile.Open(screenshotFilePath, Stream::File::OpenMode::ReadAndWrite, Stream::File::CreateMode::Create))
@@ -618,6 +515,146 @@ bool System::SaveState(const Marshal::In<std::wstring>& filePath, FileType fileT
 	if (running)
 	{
 		RunSystem();
+	}
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool System::SaveStateToStream(Stream::IStream& target, bool debuggerState)
+{
+	// Save running state and pause system
+	bool running = SystemRunning();
+	StopSystem();
+
+	// Create the savestate, and write it to the target
+	HierarchicalStorageTree tree;
+	Image screenshot;
+	bool screenshotPresent = BuildStateTree(tree, screenshot, debuggerState);
+	ZIPArchive archive;
+	std::wstring errorString;
+	bool result = BuildStateArchive(tree, screenshot, screenshotPresent, archive, errorString);
+	if (result && !archive.SaveToStream(target))
+	{
+		errorString = L"there was an error saving the zip structure to the stream!";
+		result = false;
+	}
+	if (!result)
+	{
+		WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to save state because " + errorString));
+	}
+
+	// Restore running state
+	if (running)
+	{
+		RunSystem();
+	}
+	return result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool System::BuildStateTree(HierarchicalStorageTree& tree, Image& screenshot, bool debuggerState) const
+{
+	tree.GetRootNode().SetName(L"State");
+
+	// Fill in general information about the savestate
+	IHierarchicalStorageNode& stateInfo = tree.GetRootNode().CreateChild(L"Info");
+	Timestamp timestamp = GetTimestamp();
+	stateInfo.CreateAttribute(L"CreationDate", timestamp.GetDate());
+	stateInfo.CreateAttribute(L"CreationTime", timestamp.GetTime());
+	stateInfo.CreateAttribute(L"DebuggerState", debuggerState);
+	bool screenshotPresent = false;
+	if (!debuggerState)
+	{
+		for (DeviceArray::const_iterator i = _devices.begin(); i != _devices.end(); ++i)
+		{
+			screenshotPresent |= (*i)->GetTargetDevice().GetScreenshot(screenshot);
+		}
+		if (screenshotPresent)
+		{
+			stateInfo.CreateAttribute(L"Screenshot", StateScreenshotFileName);
+		}
+	}
+
+	// Save the ModuleRelationships node
+	IHierarchicalStorageNode& moduleRelationshipsNode = tree.GetRootNode().CreateChild(L"ModuleRelationships");
+	SaveModuleRelationshipsNode(moduleRelationshipsNode);
+
+	// Save the system state to the XML tree
+	for (LoadedDeviceInfoList::const_iterator i = _loadedDeviceInfoList.begin(); i != _loadedDeviceInfoList.end(); ++i)
+	{
+		IHierarchicalStorageNode& node = tree.GetRootNode().CreateChild(L"Device");
+		node.CreateAttribute(L"Name", (*i).device->GetDeviceInstanceName());
+		node.CreateAttribute(L"ModuleID").SetValue((*i).moduleID);
+		if (debuggerState)
+		{
+			(*i).device->SaveDebuggerState(node);
+		}
+		else
+		{
+			(*i).device->SaveState(node);
+		}
+	}
+	return screenshotPresent;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool System::BuildStateArchive(HierarchicalStorageTree& tree, Image& screenshot, bool screenshotPresent, ZIPArchive& archive, std::wstring& errorString) const
+{
+	// Save the XML tree to a unicode buffer
+	Stream::Buffer buffer(Stream::IStream::TextEncoding::UTF8, 0);
+	buffer.InsertByteOrderMark();
+	if (!tree.SaveTree(buffer))
+	{
+		errorString = L"there was an error saving the xml tree. The xml error string is as follows: " + tree.GetErrorString();
+		return false;
+	}
+
+	ZIPFileEntry entry;
+	entry.SetFileName(L"save.xml");
+	buffer.SetStreamPos(0);
+	if (!entry.Compress(buffer))
+	{
+		errorString = L"there was an error compressing the save.xml file!";
+		return false;
+	}
+	archive.AddFileEntry(entry);
+
+	// Save external binary data to separate files
+	std::list<IHierarchicalStorageNode*> binaryList;
+	binaryList = tree.GetBinaryDataNodeList();
+	for (std::list<IHierarchicalStorageNode*>::iterator i = binaryList.begin(); i != binaryList.end(); ++i)
+	{
+		ZIPFileEntry binaryFileEntry;
+		std::wstring binaryFileName = (*i)->GetBinaryDataBufferName() + L".bin";
+		binaryFileEntry.SetFileName(binaryFileName);
+		Stream::IStream& binaryData = (*i)->GetBinaryDataBufferStream();
+		binaryData.SetStreamPos(0);
+		if (!binaryFileEntry.Compress(binaryData))
+		{
+			errorString = L"there was an error compressing the " + binaryFileName + L" file!";
+			return false;
+		}
+		archive.AddFileEntry(binaryFileEntry);
+	}
+
+	// Add the screenshot file
+	if (screenshotPresent)
+	{
+		ZIPFileEntry screenshotFileEntry;
+		screenshotFileEntry.SetFileName(StateScreenshotFileName);
+		Stream::Buffer screenshotFile(0);
+		if (!screenshot.SavePNGImage(screenshotFile))
+		{
+			errorString = L"there was an error creating the screenshot file with a file name of " + StateScreenshotFileName + L"!";
+			return false;
+		}
+		screenshotFile.SetStreamPos(0);
+		if (!screenshotFileEntry.Compress(screenshotFile))
+		{
+			errorString = L"there was an error compressing the " + StateScreenshotFileName + L" file!";
+			return false;
+		}
+		archive.AddFileEntry(screenshotFileEntry);
 	}
 	return true;
 }
