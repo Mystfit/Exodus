@@ -1,6 +1,7 @@
 #ifndef __MEGADRIVEROMLOADER_H__
 #define __MEGADRIVEROMLOADER_H__
 #include "Extension/Extension.pkg"
+#include "MegaDriveROMModule.h"
 
 class MegaDriveROMLoader :public Extension
 {
@@ -18,9 +19,6 @@ public:
 	virtual void AddSystemMenuItems(SystemMenu systemMenu, IMenuSegment& menuSegment);
 
 private:
-	// Structures
-	struct MegaDriveROMHeader;
-
 	// View and menu classes
 	class FileOpenMenuHandler;
 	friend class FileOpenMenuHandler;
@@ -34,10 +32,7 @@ private:
 	bool SaveOutputROMModule(IHierarchicalStorageTree& tree, const std::wstring& filePath);
 
 	// ROM analysis functions
-	bool LoadROMHeaderFromFile(const std::wstring& filePath, MegaDriveROMHeader& romHeader) const;
-	static bool AutoDetectRegionCode(const MegaDriveROMHeader& romHeader, std::wstring& regionCode);
-	static bool AutoDetectBackupRAMSupport(const MegaDriveROMHeader& romHeader, unsigned int& sramStartLocation, unsigned int& sramByteSize, bool& linkedToEvenAddress, bool& linkedToOddAddress, bool& sram16Bit, std::vector<unsigned char>& initialRAMData);
-	static bool StringStartsWith(const std::string& targetString, const std::string& compareString);
+	bool LoadROMHeaderFromFile(const std::wstring& filePath, MegaDriveROMModule::Header& romHeader) const;
 
 private:
 	// Menu handling
@@ -47,5 +42,4 @@ private:
 	std::list<std::wstring> _currentlyLoadedROMModuleFilePaths;
 };
 
-#include "MegaDriveROMLoader.inl"
 #endif

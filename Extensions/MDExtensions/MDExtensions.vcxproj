@@ -318,10 +318,11 @@
     <ClInclude Include="FileOpenMenuHandler.h" />
     <ClInclude Include="interface.h" />
     <ClInclude Include="MegaDriveROMLoader.h" />
+    <ClInclude Include="MegaDriveROMModule.h" />
     <ClInclude Include="resource.h" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="MegaDriveROMLoader.inl" />
+    <None Include="MegaDriveROMModule.inl" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="MDExtensions.rc" />
