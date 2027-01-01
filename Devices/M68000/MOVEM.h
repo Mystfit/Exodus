@@ -16,7 +16,10 @@ public:
 
 	ExecuteTime GetExecuteTime(EffectiveAddress::Mode _targetMode, bool operationMemoryToRegisters, Bitcount operationSize, unsigned int n)
 	{
-		static const ExecuteTime executeTimeMemoryToRegisters16[9] = {
+		// These times are from table 8-10 in the M68000 User's Manual. They depend on the
+		// number of registers being moved, so these tables must not be static. Otherwise,
+		// they'd only be calculated once, for the first instruction which is executed.
+		const ExecuteTime executeTimeMemoryToRegisters16[9] = {
 			ExecuteTime(12+(4*n), (3+n), 0),       //(An)
 			ExecuteTime(12+(4*n), (3+n), 0),       //(An)+
 			ExecuteTime(0, 0, 0),                  // -(An)
@@ -26,7 +29,7 @@ public:
 			ExecuteTime(20+(4*n), (5+n), 0),       // xxx.L
 			ExecuteTime(16+(4*n), (4+n), 0),       // d(PC)
 			ExecuteTime(18+(4*n), (4+n), 0)};      // d(PC,ix)
-		static const ExecuteTime executeTimeMemoryToRegisters32[9] = {
+		const ExecuteTime executeTimeMemoryToRegisters32[9] = {
 			ExecuteTime(12+(8*n), (3+(2*n)), 0),   //(An)
 			ExecuteTime(12+(8*n), (3+n), 0),       //(An)+
 			ExecuteTime(0, 0, 0),                  // -(An)
@@ -36,7 +39,7 @@ public:
 			ExecuteTime(20+(8*n), (5+(2*n)), 0),   // xxx.L
 			ExecuteTime(16+(8*n), (4+(2*n)), 0),   // d(PC)
 			ExecuteTime(18+(8*n), (4+(2*n)), 0)};  // d(PC,ix)
-		static const ExecuteTime executeTimeRegistersToMemory16[9] = {
+		const ExecuteTime executeTimeRegistersToMemory16[9] = {
 			ExecuteTime(8+(4*n), (2+n), 0),        //(An)
 			ExecuteTime(0, 0, 0),                  //(An)+
 			ExecuteTime(8+(4*n), (2+n), 0),        // -(An)
@@ -46,7 +49,7 @@ public:
 			ExecuteTime(16+(4*n), (4+n), 0),       // xxx.L
 			ExecuteTime(0, 0, 0),                  // d(PC)
 			ExecuteTime(0, 0, 0)};                 // d(PC,ix)
-		static const ExecuteTime executeTimeRegistersToMemory32[9] = {
+		const ExecuteTime executeTimeRegistersToMemory32[9] = {
 			ExecuteTime(8+(8*n), (2+n), 0),        //(An)
 			ExecuteTime(0, 0, 0),                  //(An)+
 			ExecuteTime(8+(8*n), (2+n), 0),        // -(An)
