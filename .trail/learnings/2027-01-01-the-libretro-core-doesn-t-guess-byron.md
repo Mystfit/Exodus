@@ -3,7 +3,7 @@ title: "The libretro core doesn't guess what the frontend is doing with the mous
 author: Byron
 date: 2027-01-01
 branch: linux-support
-cost: { minutes: 189, tokens: 864742 }
+cost: { minutes: 353, tokens: 1637074 }
 id: l-0a9b4530
 scope: repo
 status: active
@@ -37,6 +37,11 @@ In the code: `RestoreRemainingTime` in `System/DeviceContext.inl`, `RestoreState
 - Reserve little memory for each entry in a storage tree, because Rewind saves a state in every frame and there are only about 3ms to spare. The 1KB reserved for every value made saving slower after each rewind, and it never recovered.
 - Only log failures when loading a state from memory, because Rewind loads one per frame and would push everything else out of the event log.
 - Leave the stray dots at the water line in Sonic 3 alone for now. They're in the original Windows version too, and fixing them changes CPU timing for every game, so the design needs to be discussed first.
+- The main thread of two devices which share an execution thread also accepts "the helper thread has rejoined" as an answer when a timeslice starts, because the helper handles a pending request to rejoin before anything else and never begins the timeslice.
+- The VDP update points are calculated from the current line only, with nothing remembered between steps, because a step never goes past the end of a line and remembered distances could go stale.
+- A change to VDP timing is checked by calculating the old and new result for each step in one run, because Titan Overdrive 2 gives different pictures, sound and states each time it runs, even with the same build.
+
+In the code: `System/DeviceContext.cpp` (`ExecuteWorkerThreadStepMultipleDeviceSharedDependencies`, `ExecuteWorkerThreadStepSharedExecutionThreadSpinoff`), `Devices/315-5313/S315-5313_General.cpp` (`AdvanceProcessorState`).
 
 ## Tried and ruled out
 - Comparing held keys with key events to find out if Game Focus is on. RetroArch always sends the event for releasing a key, so the first version stayed on after Game Focus was turned off. A second version worked with Scroll Lock, but not with another key or with "Auto Enable Game Focus".
@@ -47,6 +52,9 @@ In the code: `RestoreRemainingTime` in `System/DeviceContext.inl`, `RestoreState
 - Blaming the backup copies which devices use for a rollback, because they differ after loading. They're replaced by the commit at the start of every run, so they don't matter.
 - Our MOVEM timing fix and our VDP screen width fix as the cause of the water dots: undoing either one leaves the same diagonal.
 - Adding BlastEm's approximate refresh delay (2 cycles in every 128) as the whole fix: the dots stop drifting, but stay visible in one column near the right edge, so something else is early too.
+- Comparing checksums of separate runs of Titan Overdrive 2: the old build differs from itself, because rollbacks depend on the timing of the threads.
+- Comparing complete saved states without excluding anything: the creation time and `Group0Vector` differ in each run.
+- Blaming the VDP change for a higher number of rollbacks: with both calculations in one build, so at the same speed, the numbers were about equal.
 
 ## Watch out
 - RetroArch keeps F2, F3 and its other keys unless Game Focus is on, so Shift+F3 shows its FPS counter instead of running one frame. That isn't a bug in the core.
@@ -57,3 +65,5 @@ In the code: `RestoreRemainingTime` in `System/DeviceContext.inl`, `RestoreState
 - Loading a state still leaks about 460 bytes, because moved map values aren't destroyed.
 
 In the code: `BufferSizeIncrement` in `Support Libraries/HierarchicalStorage/HierarchicalStorageNode.h` and `HierarchicalStorageAttribute.h`; `WriteBinaryInvertedByteOrder` in `Support Libraries/Stream/Stream.inl`; `System::LoadStateFromStream` and `LoadModuleRelationshipsNode` in `System/System.cpp`; `M68000::ExecuteStep` in `Devices/M68000/M68000.cpp`.
+- To make the deadlock happen almost every time, sleep for a few microseconds after the helper thread wakes from `_sharedExecuteThreadSpinoffStateChangeRequested`.
+- Give each test run a time limit, because a deadlocked run never ends and blocks the runs after it.

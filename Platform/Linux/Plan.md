@@ -360,7 +360,11 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
         is slower. A spinning lock and a faster allocator bring it to about 16ms.
       - The debugger adds 0.1ms in a window and 1.6ms in full screen at 2256x1504, before opening any windows. Rewind adds 3ms.
 - [x] Use link-time optimization for the Linux build. It makes frames 5 to 10% faster, with the same pictures and sound.
-- [ ] Remember the distance to the next event in `AdvanceProcessorState`, instead of working it out for each word. The results must be identical.
+- [x] Simplify how `AdvanceProcessorState` finds the next event. A step never goes past the end of a line, so it only considers vint on the line
+      where it occurs, and nothing has to be remembered between steps. Direct color DMA is about 5% faster, and every step is the same.
+- [x] **Fix a deadlock in the shared execution thread.** When the Z80 waits for the 68000, the 68000 is moved to a second thread and asked to
+      rejoin later. If that request was still pending when a timeslice started, both threads waited for each other. Titan Overdrive 2 froze in
+      about half of the runs. All platforms have the same code.
 - [ ] Overlap the drawing with the processors, by splitting a frame into several timeslices without stopping the threads. In a quick test with
       1ms timeslices, Sonic 3 went from 103 to 160 fps, but it needs care:
       - Palette changes moved by a few pixels in some pictures, because the processors take turns differently. Find out which is right.
@@ -380,7 +384,15 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
 - [ ] Loading a state leaks about 460 bytes. `MarshalSupport` doesn't destroy the values of a `std::map` after moving them, in
       `System::LoadModuleRelationshipsNode`. It only matters for Rewind, where it's about 28KB per second while rewinding.
 - [ ] Memory: the VDP keeps detailed information about every pixel in three buffers of 512x512, for the debugger. Allow this to be turned off.
-- [ ] ROMs over 4MB need bank switching, which isn't supported.
+- [ ] ROMs over 4MB need bank switching, which isn't supported. Titan Overdrive 2 is 8MB, and ran from start to finish with a quick test version
+      of the Super Street Fighter 2 mapper: a 4MB window, and bank registers at `0xA130F3` to `0xA130FF`.
+- [ ] **Titan Overdrive 2 isn't the same each time it runs.** It causes hundreds of rollbacks, and the results depend on the timing of the threads.
+      Sonic 3 and the test ROMs have almost none. It once reached the "invalid rollback timeslice" error, and the VDP is sometimes asked to
+      advance to a time which has already passed. Find out which device causes the rollbacks first.
+- [ ] Some scenes of Titan Overdrive 2 are wrong, such as the arcade, the plasma twisters and the logo. They use undocumented features of the VDP.
+      The author of jgenesis describes what each one needs: https://jsgroth.dev/blog/posts/titan-overdrive-2-part-1/ and part 2.
+- [ ] The VDP never stops at the trigger point of the external interrupt, because `updatePointEXIntActive` in `AdvanceProcessorState` is never set.
+      It's used by light guns. The original version does the same.
 - [ ] Find out how many games work. In 2015, the author said that many stopped at a black screen.
 
 **Done when:** all five test ROMs run at full speed, and known problems are listed in the readme.
