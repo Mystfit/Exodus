@@ -4,11 +4,12 @@
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
 HierarchicalStorageAttribute::HierarchicalStorageAttribute()
+:_buffer(0, BufferSizeIncrement)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
 HierarchicalStorageAttribute::HierarchicalStorageAttribute(const std::wstring& name)
-:_name(name)
+:_name(name), _buffer(0, BufferSizeIncrement)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------

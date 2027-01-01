@@ -1735,7 +1735,9 @@ bool Stream<B>::WriteBinaryInvertedByteOrder(const T* data, typename B::SizeType
 	}
 
 	// Write the data in the native byte order
-	return WriteBinaryNativeByteOrder(temp, length);
+	bool result = WriteBinaryNativeByteOrder(temp, length);
+	delete[] temp;
+	return result;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
