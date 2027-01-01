@@ -1998,9 +1998,17 @@ bool S315_5313::AdvanceProcessorState(unsigned int mclkCyclesTarget, bool stopAt
 			pixelClockTicksBeforeUpdatePointVBlank = GetPixelClockStepsBetweenHVCounterValues(true, hscanSettings, _hcounter.GetData(), hscanSettings.vcounterIncrementPoint, vscanSettings, _interlaceEnabled, GetStatusFlagOddInterlaceFrame(), _vcounter.GetData(), vscanSettings.vblankSetPoint);
 		}
 
-		// Gather information on the next vint update point
-		bool updatePointVIntActive = true;
-		unsigned int pixelClockTicksBeforeUpdatePointVInt = GetPixelClockStepsBetweenHVCounterValues(true, hscanSettings, _hcounter.GetData(), hscanSettings.fflagSetPoint, vscanSettings, _interlaceEnabled, GetStatusFlagOddInterlaceFrame(), _vcounter.GetData(), vscanSettings.vblankSetPoint);
+		// Gather information on the next hint counter advance update point. Note that the
+		// HINT counter is advanced each time the vcounter is incremented.
+		bool updatePointHIntCounterAdvanceActive = true;
+		unsigned int pixelClockTicksBeforeUpdatePointHIntCounterAdvance = GetPixelClockStepsUntilVCounterIncrement(hscanSettings, _hcounter.GetData());
+
+		// Gather information on the next vint update point. Since we always stop at the hint
+		// counter advance update point, we never go past the next vcounter increment in one
+		// step. This means we only need to stop for vint if we're already on the line where it
+		// occurs, and it's still ahead of us on that line.
+		unsigned int pixelClockTicksBeforeUpdatePointVInt = GetPixelClockStepsBetweenHCounterValues(hscanSettings, _hcounter.GetData(), hscanSettings.fflagSetPoint);
+		bool updatePointVIntActive = (_vcounter.GetData() == vscanSettings.vblankSetPoint) && (_hcounter.GetData() != hscanSettings.fflagSetPoint) && (pixelClockTicksBeforeUpdatePointVInt < pixelClockTicksBeforeUpdatePointHIntCounterAdvance);
 
 		// Gather information on the next exint update point
 		bool updatePointEXIntActive = false;
@@ -2009,15 +2017,6 @@ bool S315_5313::AdvanceProcessorState(unsigned int mclkCyclesTarget, bool stopAt
 		{
 			pixelClockTicksBeforeUpdatePointEXInt = GetPixelClockStepsBetweenHVCounterValues(true, hscanSettings, _hcounter.GetData(), _externalInterruptVideoTriggerPointHCounter, vscanSettings, _interlaceEnabled, GetStatusFlagOddInterlaceFrame(), _vcounter.GetData(), _externalInterruptVideoTriggerPointVCounter);
 		}
-
-		// Gather information on the next hint counter advance update point
-		bool updatePointHIntCounterAdvanceActive = true;
-		// Note that since the HINT counter is advanced on the vcounter increment point, we
-		// always need to increment the vcounter by 1 to get the vcounter event pos, since
-		// no matter what the current value of the vcounter is, it must always be advanced
-		// by 1 before we can reach the target event.
-		unsigned int updatePointHIntCounterAdvanceVCounter = AddStepsToVCounter(hscanSettings, _hcounter.GetData(), vscanSettings, _interlaceEnabled, GetStatusFlagOddInterlaceFrame(), _vcounter.GetData(), 1);
-		unsigned int pixelClockTicksBeforeUpdatePointHIntCounterAdvance = GetPixelClockStepsBetweenHVCounterValues(true, hscanSettings, _hcounter.GetData(), hscanSettings.vcounterIncrementPoint, vscanSettings, _interlaceEnabled, GetStatusFlagOddInterlaceFrame(), _vcounter.GetData(), updatePointHIntCounterAdvanceVCounter);
 
 		// Calculate the number of mclk cycles available to advance in this next step in
 		// order to reach the target mclk cycle count.
@@ -2305,7 +2304,7 @@ bool S315_5313::AdvanceProcessorState(unsigned int mclkCyclesTarget, bool stopAt
 		// digital state of the VDP to reflect this.
 		if (updatePointHIntCounterAdvanceActive && (pixelClockTicksBeforeUpdatePointHIntCounterAdvance == pixelClockCyclesToAdvanceThisStep))
 		{
-			if (updatePointHIntCounterAdvanceVCounter > vscanSettings.vblankSetPoint)
+			if (vcounterNew > vscanSettings.vblankSetPoint)
 			{
 				// Latch the initial hintCounter value for the frame
 				_hintCounter = _hintCounterReloadValue;

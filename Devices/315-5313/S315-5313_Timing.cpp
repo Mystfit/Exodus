@@ -877,6 +877,18 @@ unsigned int S315_5313::GetPixelClockStepsBetweenVCounterValues(const HScanSetti
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+unsigned int S315_5313::GetPixelClockStepsUntilVCounterIncrement(const HScanSettings& hscanSettings, unsigned int hcounterCurrent)
+{
+	// If the vcounter has just been incremented, it isn't incremented again until the
+	// hcounter has gone through a complete line.
+	if (hcounterCurrent == hscanSettings.vcounterIncrementPoint)
+	{
+		return hscanSettings.hcounterStepsPerIteration;
+	}
+	return GetPixelClockStepsBetweenHCounterValues(hscanSettings, hcounterCurrent, hscanSettings.vcounterIncrementPoint);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // HV counter advancement functions
 //----------------------------------------------------------------------------------------------------------------------
 void S315_5313::BeginHVCounterAdvanceSessionFromCurrentState(HVCounterAdvanceSession& advanceSession)
