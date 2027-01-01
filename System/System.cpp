@@ -263,6 +263,10 @@ bool System::LoadState(const Marshal::In<std::wstring>& filePath, FileType fileT
 
 	// Restore the system state from the XML data
 	bool result = RestoreStateTree(tree, L"file " + filePath, debuggerState);
+	if (result)
+	{
+		WriteLogEvent(LogEntry(LogEntry::EventLevel::Info, L"System", L"Loaded state from file " + filePath));
+	}
 
 	// Restore running state
 	if (running)
@@ -450,6 +454,9 @@ bool System::LoadStateFromStream(Stream::IStream& source, bool debuggerState)
 	{
 		WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to load state from memory because the structure could not be decoded! The error string is as follows: " + tree.GetErrorString()));
 	}
+
+	// We only log an event here if something goes wrong. A caller could be loading a state in
+	// every frame, and that would fill our event log and hide everything else in it.
 	result = result && RestoreStateTree(tree, L"memory", debuggerState);
 
 	// Restore running state
@@ -588,8 +595,6 @@ bool System::RestoreStateTree(HierarchicalStorageTree& tree, const std::wstring&
 		}
 	}
 
-	// Log the event
-	WriteLogEvent(LogEntry(LogEntry::EventLevel::Info, L"System", L"Loaded state from " + sourceName));
 	return true;
 }
 
