@@ -312,7 +312,7 @@ void DeviceContext::SetDeviceDependencyEnable(IDeviceContext* targetDevice, bool
 			// changed again before the spinoff thread processed the request. This is the
 			// only case that could have arisen if the spinoff thread is still active here.
 			std::unique_lock<std::mutex> lock(primaryDevice->_executeThreadMutex);
-			while (primaryDevice->_sharedExecuteThreadSpinoffActive && !primaryDevice->_sharedExecuteThreadSpinoffPaused)
+			while (primaryDevice->_sharedExecuteThreadSpinoffActive && (!primaryDevice->_sharedExecuteThreadSpinoffPaused || primaryDevice->_sharedExecuteThreadSpinoffRejoinRequested))
 			{
 				primaryDevice->_sharedExecuteThreadSpinoffStoppedOrPaused.wait(lock);
 			}
@@ -647,7 +647,13 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 			lock1.lock();
 			device1->_sharedExecuteThreadSpinoffTimesliceAvailable = true;
 			device1->_sharedExecuteThreadSpinoffStateChangeRequested.notify_all();
-			device1->_sharedExecuteThreadSpinoffTimesliceProcessingBegun.wait(lock1);
+			// Note that the spinoff thread may still have a request to rejoin pending, in
+			// which case it becomes inactive rather than beginning the timeslice. Both
+			// devices are then advanced by this thread instead.
+			while (device1->_sharedExecuteThreadSpinoffActive && device1->_sharedExecuteThreadSpinoffTimesliceAvailable)
+			{
+				device1->_sharedExecuteThreadSpinoffTimesliceProcessingBegun.wait(lock1);
+			}
 			lock1.unlock();
 		}
 
@@ -714,7 +720,7 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 		if (device1->_sharedExecuteThreadSpinoffActive)
 		{
 			lock1.lock();
-			while (device1->_sharedExecuteThreadSpinoffActive && !device1->_sharedExecuteThreadSpinoffPaused)
+			while (device1->_sharedExecuteThreadSpinoffActive && (!device1->_sharedExecuteThreadSpinoffPaused || device1->_sharedExecuteThreadSpinoffRejoinRequested))
 			{
 				device1->_sharedExecuteThreadSpinoffStoppedOrPaused.wait(lock1);
 			}
@@ -822,6 +828,8 @@ void DeviceContext::ExecuteWorkerThreadStepSharedExecutionThreadSpinoff()
 			{
 				primaryDevice->_sharedExecuteThreadSpinoffRejoinRequested = false;
 				primaryDevice->_sharedExecuteThreadSpinoffActive = false;
+				primaryDevice->_sharedExecuteThreadSpinoffTimesliceAvailable = false;
+				primaryDevice->_sharedExecuteThreadSpinoffTimesliceProcessingBegun.notify_all();
 			}
 
 			// Flag that the spinoff thread is currently paused, and wait for a new command
