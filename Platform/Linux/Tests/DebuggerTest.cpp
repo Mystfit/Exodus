@@ -1,4 +1,5 @@
-// Checks stepping, breakpoints and watchpoints for both processors through EmulatorHost, using a generated ROM
+// Checks stepping, breakpoints and watchpoints for both processors through EmulatorHost, using a generated ROM. With --frames, this runs
+// the system one frame at a time, as the libretro core does.
 #include "../../Common/EmulatorHost.h"
 #include "TestROM.h"
 #include <stdio.h>
@@ -13,6 +14,7 @@
 #include <vector>
 
 static unsigned int failureCount = 0;
+static bool runInFrames = false;
 #define CHECK(condition) do { if (!(condition)) { ++failureCount; printf("%s:%d: failed: %s\n", __FILE__, __LINE__, #condition); } } while (false)
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -101,6 +103,11 @@ static bool WaitForStop(EmulatorHost& host)
 			host.Stop();
 			return false;
 		}
+		if (runInFrames)
+		{
+			host.RunFrame();
+			continue;
+		}
 		std::this_thread::sleep_for(std::chrono::microseconds(100));
 	}
 	return true;
@@ -151,8 +158,9 @@ static void CheckSteps(EmulatorHost& host, IProcessor& processor, unsigned int c
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-int main()
+int main(int argc, char** argv)
 {
+	runInFrames = (argc > 1) && (std::string(argv[1]) == "--frames");
 	std::wcout.setstate(std::ios_base::failbit);
 	std::filesystem::path programDirectory = std::filesystem::canonical("/proc/self/exe").parent_path();
 	char directory[] = "/tmp/exodus-test-XXXXXX";
@@ -165,6 +173,7 @@ int main()
 	configuration.moduleDirectory = programDirectory.string() + "/Modules";
 	configuration.dataDirectory = std::string(directory) + "/data";
 	configuration.enableThrottling = false;
+	configuration.runInFrames = runInFrames;
 	EmulatorHost* host = new EmulatorHost(configuration);
 	if (!host->Start() || !host->LoadROM(romPath))
 	{
@@ -336,8 +345,16 @@ int main()
 
 	// Nothing is left behind which would stop it
 	host->Run();
-	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	for (unsigned int i = 0; runInFrames && (i < 20); ++i)
+	{
+		CHECK(host->RunFrame() && host->IsRunning());
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(runInFrames? 0: 300));
 	CHECK(host->IsRunning());
+
+	// Running a frame while paused doesn't continue afterwards
+	host->Stop();
+	CHECK(host->RunFrame() && !host->IsRunning());
 	host->Shutdown();
 
 	std::filesystem::remove_all(directory);

@@ -388,6 +388,7 @@ void EmulatorHost::UnloadROM()
 {
 	if (_romModuleID != 0)
 	{
+		_runningInFrames = false;
 		_system->StopSystem();
 		_system->UnloadModule(_romModuleID);
 		_romModuleID = 0;
@@ -522,6 +523,7 @@ void EmulatorHost::Stop()
 	if (IsRunning())
 	{
 		_stopRequested = true;
+		_runningInFrames = false;
 		_system->StopSystem();
 	}
 }
@@ -529,7 +531,7 @@ void EmulatorHost::Stop()
 //----------------------------------------------------------------------------------------------------------------------
 bool EmulatorHost::IsRunning() const
 {
-	if (_system->SystemRunning())
+	if (_runningInFrames || _system->SystemRunning())
 	{
 		return true;
 	}
@@ -596,15 +598,23 @@ bool EmulatorHost::RunFrame()
 		return false;
 	}
 
-	// If the last frame finished, nothing has stopped at a breakpoint. One could still be about to reach a breakpoint, so don't go
-	// past it.
-	Stop();
-	if (!_finishedFrame)
+	// If this continues from Run or a step, that has already moved past any breakpoints
+	if (_runningInFrames)
 	{
-		LeaveBreakpoints();
+		PrepareToRun(_steppingProcessor);
+	}
+	else
+	{
+		// If the last frame finished, nothing has stopped at a breakpoint. One could still be about to reach a breakpoint, so don't go
+		// past it.
+		Stop();
+		if (!_finishedFrame)
+		{
+			LeaveBreakpoints();
+		}
+		PrepareToRun(nullptr);
 	}
 	_finishedFrame = false;
-	PrepareToRun(nullptr);
 	QueueButtonChanges();
 
 	// The VDP ends a timeslice at vsync, so this takes one or two of them. The system can already be there when this starts, so check
@@ -618,6 +628,7 @@ bool EmulatorHost::RunFrame()
 		if (!_system->ExecuteSystemTimeslice(executedTime))
 		{
 			_stoppedProcessors = FindStoppedProcessors();
+			_runningInFrames = false;
 			return false;
 		}
 		totalTime += executedTime;
@@ -746,9 +757,14 @@ void EmulatorHost::StartSystem(IProcessor* steppingProcessor)
 {
 	PrepareToRun(steppingProcessor);
 	_finishedFrame = false;
+	_resendButtons = true;
+	if (_configuration.runInFrames)
+	{
+		_runningInFrames = true;
+		return;
+	}
 	_stopRequested = false;
 	_system->RunSystem();
-	_resendButtons = true;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -1022,7 +1038,7 @@ bool EmulatorHost::SetControllerType(unsigned int portNo, ControllerType type)
 			}
 		}
 	}
-	if (running)
+	if (running && !_configuration.runInFrames)
 	{
 		_system->RunSystem();
 	}

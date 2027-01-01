@@ -42,6 +42,7 @@ public:
 		std::string captureDirectory; // The default for recordings and traces
 		bool enableBackupRAMFiles = true;
 		bool enableThrottling = true;
+		bool runInFrames = false; // See the execution functions
 		std::function<IAudioOutput*(unsigned int channelCount, unsigned int samplesPerSec)> createAudioOutput;
 	};
 
@@ -83,7 +84,9 @@ public:
 	bool HasBootROM() const;
 	void SetBootROMMode(BootROMMode mode);
 
-	// Execution functions
+	// Execution functions. These normally run the system in its own thread. If the program sets runInFrames, nothing runs by itself.
+	// IsRunning then only means that the system should be, so call RunFrame regularly while it's true. Breakpoints and the debugging
+	// functions change it in the same way as they start and stop the system otherwise.
 	void Run();
 	void Stop();
 	bool IsRunning() const;
@@ -96,7 +99,8 @@ public:
 	// first, and doesn't limit the speed. The picture is in the VDP's drawing plane until the system runs again, and the audio
 	// outputs have received all of the sound up to this point. The last few pixels of the bottom border are drawn after this, but the
 	// emulation is exactly the same as when running freely. This returns false if there's no ROM, or a breakpoint or watchpoint
-	// stopped the system first. Calling this again then runs the rest of the frame.
+	// stopped the system first. Calling this again then runs the rest of the frame. With runInFrames, this also works while paused, and
+	// stays paused.
 	bool RunFrame();
 
 	// Debugging functions. The system also stops by itself when it reaches a breakpoint or watchpoint, so check IsRunning. Each of
@@ -211,6 +215,7 @@ private:
 	ControllerPort _ports[ControllerPortCount];
 	bool _resendButtons = true;
 	bool _finishedFrame = false;
+	bool _runningInFrames = false;
 	mutable bool _stopRequested = true;
 	mutable std::vector<IProcessor*> _stoppedProcessors;
 	IProcessor* _steppingProcessor = nullptr;

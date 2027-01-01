@@ -119,6 +119,7 @@ exodus_program(exodus-frame-test Tests/FrameTest.cpp)
 enable_testing()
 add_test(NAME host COMMAND exodus-host-test)
 add_test(NAME debugger COMMAND exodus-debugger-test)
+add_test(NAME debugger-frames COMMAND exodus-debugger-test --frames)
 add_test(NAME frame COMMAND exodus-frame-test)
 
 if(EXODUS_BUILD_LIBRETRO)
