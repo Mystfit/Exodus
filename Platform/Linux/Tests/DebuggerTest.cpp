@@ -35,6 +35,26 @@ static const unsigned char z80Code[] = {
 	0xC9};             // 11: ret
 static const std::map<unsigned int, unsigned int> z80NextAddresses = {{0x00, 0x03}, {0x03, 0x06}, {0x06, 0x07}, {0x07, 0x0A}, {0x0A, 0x10}, {0x0D, 0x03}, {0x10, 0x11}, {0x11, 0x0D}};
 
+// MOVEM instructions, and how many cycles each should take. These are from table 8-10 in the M68000 User's Manual. Different numbers of registers
+// use the same type of instruction.
+struct TimedInstruction
+{
+	unsigned int opcode;
+	unsigned int registers;
+	unsigned int cycles;
+	unsigned int address;
+};
+static std::vector<TimedInstruction> timedInstructions = {
+	{0x48E7, 0xC000, 8 + (8 * 2), 0},  // movem.l d0-d1,-(sp)
+	{0x4CDF, 0x0003, 12 + (8 * 2), 0}, // movem.l (sp)+,d0-d1
+	{0x48E7, 0xF080, 8 + (8 * 5), 0},  // movem.l d0-d3/a0,-(sp)
+	{0x4CDF, 0x010F, 12 + (8 * 5), 0}, // movem.l (sp)+,d0-d3/a0
+	{0x48A7, 0xE000, 8 + (4 * 3), 0},  // movem.w d0-d2,-(sp)
+	{0x4C9F, 0x0007, 12 + (4 * 3), 0}, // movem.w (sp)+,d0-d2
+	{0x48A7, 0xFE00, 8 + (4 * 7), 0},  // movem.w d0-d6,-(sp)
+	{0x4C9F, 0x007F, 12 + (4 * 7), 0}, // movem.w (sp)+,d0-d6
+};
+
 static void WriteTestROM(const std::string& path)
 {
 	const unsigned int ram = 0xFF0000;
@@ -68,6 +88,11 @@ static void WriteTestROM(const std::string& path)
 		address.dbf = address.wait + 4;
 		address.afterWait = getAddress(rom);
 		rom.Increment(ram + 0x11);
+		for (TimedInstruction& instruction : timedInstructions)
+		{
+			instruction.address = getAddress(rom);
+			rom.Word(instruction.opcode); rom.Word(instruction.registers);
+		}
 		rom.Jump(address.loop - 0x200);
 
 		address.routine = getAddress(rom);
@@ -303,6 +328,20 @@ int main(int argc, char** argv)
 		CHECK((hitCount == runCount) && (emptyCount == 0) && (repeatedCount == 0));
 	}
 	m68000.SetTraceEnabled(false);
+
+	// Check how long instructions take. An interrupt can come after one of them, so only use those which the next one follows.
+	std::vector<IProcessor::TraceLogEntry> timedTrace = m68000.GetTraceLog();
+	for (const TimedInstruction& instruction : timedInstructions)
+	{
+		unsigned int checkedCount = 0;
+		for (size_t i = 1; i < timedTrace.size(); ++i)
+		{
+			if ((timedTrace[i - 1].address != instruction.address) || (timedTrace[i].address != (instruction.address + 4))) continue;
+			CHECK((timedTrace[i].currentCycle - timedTrace[i - 1].currentCycle) == instruction.cycles);
+			++checkedCount;
+		}
+		CHECK(checkedCount > 0);
+	}
 
 	// Breakpoints can be saved by themselves, and still work after they're loaded. Other settings don't change.
 	std::string breakpointsPath = std::string(directory) + "/breakpoints/test.xml";

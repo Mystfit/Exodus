@@ -323,19 +323,22 @@ core doesn't ask for OpenGL. Three open windows add 0.8ms to each frame, compare
 
 ## Stage 6: save states in memory
 
-States are saved as XML in a ZIP file: 17KB, 25-65ms to save and 10-30ms to load. That's too slow for rewind or run-ahead, which need
-several each frame.
+States were XML in a ZIP file, and the libretro core used the same. For Sonic 3, each took 12ms to save and 13ms to load, and a few pixels could
+move after loading.
 
-- [ ] Fix the messages after loading: "Failed to find matching line state change in RevokeSetLineState". They come from comparing a saved
-      `AccessTime` with a recalculated one for exact equality. One possible cause is that the time loses precision when it's written as text.
-- [ ] Add a binary format for `retro_serialize`, which uses the existing one with a fixed size of 1MB. Keep the existing format for the application.
-      Then change `savestate_features` in `exodus_libretro.info`.
-- [ ] Make loading exact. With `exodus-headless --by-frame --state`, all five test ROMs now give the same picture 30 frames after loading.
-      Compare every one of those frames, over longer runs. ROM 2 didn't resume exactly in an earlier experiment: its stray dots moved, so
-      timing wasn't restored exactly. With the ROM from `exodus-libretro-test`, which changes a colour while the picture is drawn, RAM was the same in
-      every frame, but a few pixels moved in about a quarter of them.
+- [x] **Save the missing time.** Each device runs slightly past the end of a timeslice, and that wasn't saved, so loading moved the processors
+      and the VDP apart. Older states still load, as inexactly as before.
+- [x] **Add a binary format**, as another `StorageMode` of the storage tree. `System` can save and load it in memory, and only the libretro core uses
+      it. It has the same names and values as the XML. It takes 4 to 5ms to save and 3ms to load. The core still loads its older states.
+- [x] **Don't release the lines when loading a complete state.** That sent devices changes which never happened, and caused the messages "Failed
+      to find matching line state change in RevokeSetLineState". They weren't about precision, as this plan used to say.
+- [x] **Fix the timing of `MOVEM`**, which stopped some states from being exact after the core restarted. Its tables depend on the number of
+      registers but were `static`, so every `MOVEM` took as long as the first one. The times are in table 8-10 of the M68000 User's Manual, and
+      `DebuggerTest` checks some of them. This changes the timing of games on every platform.
 
-**Done when:** each test ROM gives the same 60 frames after loading a state as it did the first time.
+Run-ahead would need two frames in the time of one, so it has to wait for stage 7.
+
+**Done when:** each test ROM gives the same 60 frames after loading a state as it did the first time, including in a new process.
 
 ## Stage 7: speed, memory and accuracy
 
@@ -370,9 +373,9 @@ testing on a real machine, so agree the timing with the owner first.
 
 ## Handover
 
-- **Last worked on:** stage 5, step 3.
-- **Next:** play and debug real games in RetroArch, and debug a project with the real window. Then stage 6.
-- **Not checked:** that Windows and macOS still build. Stages 1 to 5 changed shared code, so build both before merging. On Linux, the shared
+- **Last worked on:** stage 6, which is complete.
+- **Next:** play and debug real games in RetroArch, and debug a project with the real window. Then stage 7.
+- **Not checked:** that Windows and macOS still build. Stages 1 to 6 changed shared code, so build both before merging. On Linux, the shared
   and user interface source passes a syntax check against the macOS headers, apart from five files which failed before too. Nothing has
   been compiled with Visual Studio.
 - Plugins need rebuilding, because `ISystemDeviceInterface`, `ISystemExtensionInterface`, `ISystemGUIInterface` and `IS315_5313` have new functions, and `Processor` has new members.

@@ -112,7 +112,9 @@ file, and doesn't need the `plugins` and `Modules` folders.
 
 - The region and borders are in Core Options. The 3 button controller is in Controls, for games which don't work with 6 buttons.
 - RetroArch keeps the backup RAM and states, so they're separate from the application's.
-- Rewind, run-ahead and netplay aren't supported.
+- States resume exactly where they were saved.
+- Run-ahead and netplay aren't supported. Rewind works, but needs a fast computer, because it saves a state in every frame. If games become slow,
+  check that it isn't on.
 
 ### Debugging in RetroArch
 
@@ -166,7 +168,7 @@ When running freely it usually stops a few frames late. It doesn't save backup R
 | `../Libretro` | The libretro core. `Core` has the functions a frontend calls. `CoreDebugger` shows the debugger, using `OpenGLRenderer` to draw it and `FileWindow` to choose files. `FrontendWindow` and `Monitors` find the size and scale of the window. |
 | `Headless/Main.cpp` | The program without a window |
 | `Tests/HostTest.cpp` | Checks controllers, regions, resets, states, backup RAM, ZIP files and the boot ROM, using ROMs which it generates |
-| `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints, debugger states and the trace. With `--frames`, it runs one frame at a time, as the libretro core does. |
+| `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints, debugger states, the trace and the timing of `MOVEM`. With `--frames`, it runs one frame at a time, as the libretro core does. |
 | `Tests/FrameTest.cpp` | Checks running one frame at a time. `exodus-frame-test Tests/FrameChecksums.txt rom.bin...` compares 100 frames of the test ROMs, and checks that running freely gives the same pictures. |
 | `Tests/LibretroTest.cpp` | Checks the libretro core. `exodus-libretro-test rom.bin...` compares its pictures with the ones from the plugins. |
 | `Tests/LibretroDebuggerTest.cpp` | Checks the debugger in the libretro core, with OpenGL but no window. `exodus-libretro-debugger-test directory` also saves pictures of it. |
