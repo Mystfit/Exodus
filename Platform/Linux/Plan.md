@@ -342,7 +342,31 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
 
 ## Stage 7: speed, memory and accuracy
 
-- [ ] **Direct color DMA is too slow**, at about 30 fps. It needs 60. Profile it before changing anything.
+- [x] Profile direct color DMA, without changing anything. Running one frame at a time, as both front ends do now, it gets about 75 fps. The
+      30 fps above was from running freely, which still gives about 38 fps. Times for one frame, on battery power:
+
+      | | Threads start | Processors run | Wait for drawing | Total |
+      | --- | --- | --- | --- | --- |
+      | `1-baseline.bin` | 0.2ms | 2.3ms | 4.4ms | 7.2ms |
+      | `4-direct-color-dma.bin` | 0.2ms | 8.6ms | 4.6ms | 13.6ms |
+      | Sonic 3 | 0.2ms | 4.7ms | 4.6ms | 9.9ms |
+
+      - **Drawing never overlaps with the processors.** A frame is one timeslice, and the VDP's render thread only gets its work when the
+        timeslice ends. This costs every game about 4.5ms.
+      - **DMA is slow for each word.** `S315_5313::AdvanceProcessorState` takes 44% of the DMA thread. For every word, it works out the
+        distance to each event (vblank, hblank, interrupts) again, although they rarely change.
+      - **Two threads compete for the palette.** When drawing overlaps with DMA, each write to CRAM takes a lock and allocates a list entry in
+        `RandomTimeAccessBuffer`, and the render thread locks and frees it. DMA then takes 25ms instead of 9ms. That's why running freely
+        is slower. A spinning lock and a faster allocator bring it to about 16ms.
+      - The debugger adds 0.1ms in a window and 1.6ms in full screen at 2256x1504, before opening any windows. Rewind adds 3ms.
+- [x] Use link-time optimization for the Linux build. It makes frames 5 to 10% faster, with the same pictures and sound.
+- [ ] Remember the distance to the next event in `AdvanceProcessorState`, instead of working it out for each word. The results must be identical.
+- [ ] Overlap the drawing with the processors, by splitting a frame into several timeslices without stopping the threads. In a quick test with
+      1ms timeslices, Sonic 3 went from 103 to 160 fps, but it needs care:
+      - Palette changes moved by a few pixels in some pictures, because the processors take turns differently. Find out which is right.
+      - Direct color DMA drops to 40 fps until the competition for the palette is fixed.
+      - Sonic 3 once reached the "invalid rollback timeslice" error in `ExecuteSystemStepInternal`. Find the cause first.
+      - It changes `System` and the timed buffers, so discuss the design with the owner first.
 - [ ] **Direct color DMA isn't steady.** The picture moves 6 pixels sideways on every other frame. It's steady in BlastEm, and that's how
       it's described on real consoles. The likely cause is that the processors are timed for each instruction, not each bus cycle, which
       the author has described as a limitation. Confirm that before planning a fix, because the fix would be a large project.
