@@ -7,6 +7,7 @@
 #include <time.h>
 #include <functional>
 #include <thread>
+#include <set>
 #include <sstream>
 #include <algorithm>
 //##DEBUG##
@@ -498,6 +499,7 @@ bool System::RestoreStateTree(HierarchicalStorageTree& tree, const std::wstring&
 	// Find the loaded device which matches each saved one
 	ModuleRelationshipMap relationshipMap;
 	std::list<std::pair<IDevice*, IHierarchicalStorageNode*>> savedDevices;
+	std::set<IDevice*> uniqueDevices;
 	std::list<IHierarchicalStorageNode*> childList = rootNode.GetChildList();
 	for (std::list<IHierarchicalStorageNode*>::iterator i = childList.begin(); i != childList.end(); ++i)
 	{
@@ -526,6 +528,7 @@ bool System::RestoreStateTree(HierarchicalStorageTree& tree, const std::wstring&
 				if (device != 0)
 				{
 					savedDevices.push_back(std::make_pair(device, *i));
+					uniqueDevices.insert(device);
 				}
 				else
 				{
@@ -551,6 +554,7 @@ bool System::RestoreStateTree(HierarchicalStorageTree& tree, const std::wstring&
 	}
 
 	// Load the state for each device
+	bool completeState = (uniqueDevices.size() == _loadedDeviceInfoList.size());
 	for (std::list<std::pair<IDevice*, IHierarchicalStorageNode*>>::iterator i = savedDevices.begin(); i != savedDevices.end(); ++i)
 	{
 		IDevice* device = i->first;
@@ -561,12 +565,20 @@ bool System::RestoreStateTree(HierarchicalStorageTree& tree, const std::wstring&
 			continue;
 		}
 
-		// Note that we negate the output line state here, and re-assert it after loading the
-		// state data. This is technically unnecessary when loading complete system states, but
-		// is very important when loading partial system states.
-		device->NegateCurrentOutputLineState();
+		// When loading partial system states, we need to negate the output line state here, and
+		// re-assert it after loading the state data. A complete system state already includes
+		// the line state for the device at each end of the line, along with any changes which
+		// haven't been processed yet, so there we leave it alone. Otherwise, the devices would
+		// receive changes which didn't happen when the state was saved.
+		if (!completeState)
+		{
+			device->NegateCurrentOutputLineState();
+		}
 		device->LoadState(node);
-		device->AssertCurrentOutputLineState();
+		if (!completeState)
+		{
+			device->AssertCurrentOutputLineState();
+		}
 
 		// Older states don't contain the remaining time
 		double remainingTime;
