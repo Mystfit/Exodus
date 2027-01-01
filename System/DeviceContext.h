@@ -68,6 +68,7 @@ public:
 	inline double GetCurrentRemainingTime() const;
 	inline double GetInitialRemainingTime() const;
 	inline void ClearRemainingTime();
+	inline void RestoreRemainingTime(double remainingTime);
 
 	// Control functions
 	virtual bool DeviceEnabled() const;

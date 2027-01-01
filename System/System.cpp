@@ -323,6 +323,13 @@ bool System::LoadState(const Marshal::In<std::wstring>& filePath, FileType fileT
 						device->NegateCurrentOutputLineState();
 						device->LoadState(*(*i));
 						device->AssertCurrentOutputLineState();
+
+						// Older states don't contain the remaining time
+						double remainingTime;
+						if ((*i)->ExtractAttribute(L"RemainingTime", remainingTime))
+						{
+							((DeviceContext*)device->GetDeviceContext())->RestoreRemainingTime(remainingTime);
+						}
 					}
 				}
 
@@ -592,6 +599,10 @@ bool System::BuildStateTree(HierarchicalStorageTree& tree, Image& screenshot, bo
 		else
 		{
 			(*i).device->SaveState(node);
+
+			// Devices usually run slightly past the end of a timeslice. We need to save how far
+			// each one is ahead, otherwise it would lose that time when the state is loaded.
+			node.CreateAttribute(L"RemainingTime", ((DeviceContext*)(*i).device->GetDeviceContext())->GetCurrentRemainingTime());
 		}
 	}
 	return screenshotPresent;
