@@ -346,6 +346,15 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
 - [ ] **Direct color DMA isn't steady.** The picture moves 6 pixels sideways on every other frame. It's steady in BlastEm, and that's how
       it's described on real consoles. The likely cause is that the processors are timed for each instruction, not each bus cycle, which
       the author has described as a limitation. Confirm that before planning a fix, because the fix would be a large project.
+- [ ] **The 68000 isn't delayed by memory refresh.** On the console, its accesses to memory are held up now and then while the memory
+      refreshes. BlastEm approximates this as 2 cycles in every 128, and describes that as inexact. Games which count cycles drift without
+      it. In Sonic 3, the handler for the water line (`HInt3` in the public disassembly) writes three colors per line with a loop of 480
+      cycles, but a line is 488.6, so stray dots appear as a diagonal on the right of the picture. They're meant to stay hidden in the
+      left border. The original Windows version does the same. With BlastEm's approximation, the dots stay in one column, but it's still
+      visible near the right edge, so something else is early as well. Find out how the console behaves, and discuss the design with the
+      owner before changing anything, because this changes the timing of every game.
+- [ ] Loading a state leaks about 460 bytes. `MarshalSupport` doesn't destroy the values of a `std::map` after moving them, in
+      `System::LoadModuleRelationshipsNode`. It only matters for Rewind, where it's about 28KB per second while rewinding.
 - [ ] Memory: the VDP keeps detailed information about every pixel in three buffers of 512x512, for the debugger. Allow this to be turned off.
 - [ ] ROMs over 4MB need bank switching, which isn't supported.
 - [ ] Find out how many games work. In 2015, the author said that many stopped at a black screen.
