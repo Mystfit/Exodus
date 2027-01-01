@@ -5,6 +5,9 @@
 
 class HierarchicalStorageAttribute :public IHierarchicalStorageAttribute
 {
+	// This needs direct access to the data to load and save it quickly in binary form
+	friend class HierarchicalStorageTree;
+
 public:
 	// Constructors
 	HierarchicalStorageAttribute();

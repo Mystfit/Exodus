@@ -107,6 +107,8 @@ public:
 	// zip file twice.
 	virtual bool LoadState(const Marshal::In<std::wstring>& filePath, FileType fileType, bool debuggerState) = 0;
 	virtual bool SaveState(const Marshal::In<std::wstring>& filePath, FileType fileType, bool debuggerState) = 0;
+	// These use a binary format instead of a file type. It's much faster, but doesn't include a screenshot.
+	virtual bool LoadStateFromStream(Stream::IStream& source, bool debuggerState) = 0;
 	virtual bool SaveStateToStream(Stream::IStream& target, bool debuggerState) = 0;
 	virtual Marshal::Ret<StateInfo> GetStateInfo(const Marshal::In<std::wstring>& filePath, FileType fileType) const = 0;
 	virtual bool LoadModuleRelationshipsNode(IHierarchicalStorageNode& node, const Marshal::Out<ModuleRelationshipMap>& relationshipMap) const = 0;

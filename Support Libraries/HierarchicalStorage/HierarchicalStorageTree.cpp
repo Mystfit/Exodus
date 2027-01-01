@@ -1,5 +1,8 @@
 #include "HierarchicalStorageTree.h"
 #include <sstream>
+#include <algorithm>
+#include <iterator>
+#include <map>
 
 #ifdef EXODUS_NO_WIN32
 //----------------------------------------------------------------------------------------------------------------------
@@ -40,11 +43,23 @@ void HierarchicalStorageTree::Initialize()
 //----------------------------------------------------------------------------------------------------------------------
 bool HierarchicalStorageTree::SaveTree(Stream::IStream& target)
 {
-	return SaveNode(*_root, target, L"");
+	return (_storageMode == StorageMode::Binary)? SaveTreeBinary(target): SaveTreeXML(target);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 bool HierarchicalStorageTree::LoadTree(Stream::IStream& source)
+{
+	return (_storageMode == StorageMode::Binary)? LoadTreeBinary(source): LoadTreeXML(source);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool HierarchicalStorageTree::SaveTreeXML(Stream::IStream& target)
+{
+	return SaveNode(*_root, target, L"");
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool HierarchicalStorageTree::LoadTreeXML(Stream::IStream& source)
 {
 	// Load the contents of the source stream into a buffer of unicode characters
 	std::wstring buffer;
@@ -283,6 +298,237 @@ void XMLCALL HierarchicalStorageTree::LoadData(void *userData, const XML_Char *s
 	{
 		tree->_currentNodeDuringLoad->SetData(data);
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Binary format
+//----------------------------------------------------------------------------------------------------------------------
+// The data starts with this signature, and then has the root node. Each node has its name, its flags, the name of its binary data if it
+// has any, its data, its attributes, and its children. Numbers use seven bits of each byte, starting with the lowest, and the highest bit
+// shows that there's another byte. The first use of each name is followed by its text, and after that only its number is needed.
+static const unsigned char BinarySignature[] = {'E', 'X', 'O', 'T', 'R', 'E', 'E', 1};
+static const unsigned int BinaryDataPresentFlag = 0x01;
+static const unsigned int InlineBinaryDataFlag = 0x02;
+
+// Each level of nodes uses some of the stack, so this stops damaged data from using all of it
+static const unsigned int MaximumBinaryNodeDepth = 100;
+
+//----------------------------------------------------------------------------------------------------------------------
+struct HierarchicalStorageTree::BinaryWriter
+{
+	std::vector<unsigned char> output;
+	std::map<std::wstring, unsigned int> names;
+
+	void WriteNumber(unsigned int number)
+	{
+		while (number >= 0x80)
+		{
+			output.push_back((unsigned char)(number | 0x80));
+			number >>= 7;
+		}
+		output.push_back((unsigned char)number);
+	}
+
+	void WriteName(const std::wstring& name)
+	{
+		std::pair<std::map<std::wstring, unsigned int>::iterator, bool> entry = names.insert(std::make_pair(name, (unsigned int)names.size()));
+		WriteNumber(entry.first->second);
+		if (entry.second)
+		{
+			WriteNumber((unsigned int)name.size());
+			for (size_t i = 0; i < name.size(); ++i)
+			{
+				WriteNumber((unsigned int)name[i]);
+			}
+		}
+	}
+
+	void WriteBuffer(const Stream::Buffer& buffer)
+	{
+		size_t size = (size_t)buffer.Size();
+		WriteNumber((unsigned int)size);
+		if (size > 0)
+		{
+			output.insert(output.end(), buffer.GetRawBuffer(), buffer.GetRawBuffer() + size);
+		}
+	}
+
+	void WriteNode(const HierarchicalStorageNode& node)
+	{
+		WriteName(node._name);
+		WriteNumber((node._binaryDataPresent? BinaryDataPresentFlag: 0) | (node._inlineBinaryData? InlineBinaryDataFlag: 0));
+		if (node._binaryDataPresent)
+		{
+			WriteName(node._binaryDataName);
+		}
+		WriteBuffer(node._dataStream);
+		WriteNumber((unsigned int)node._attributes.size());
+		for (size_t i = 0; i < node._attributes.size(); ++i)
+		{
+			WriteName(node._attributes[i].first);
+			WriteBuffer(node._attributes[i].second->_buffer);
+		}
+		WriteNumber((unsigned int)node._children.size());
+		for (size_t i = 0; i < node._children.size(); ++i)
+		{
+			WriteNode(*node._children[i]);
+		}
+	}
+};
+
+//----------------------------------------------------------------------------------------------------------------------
+// Each function returns false if the data isn't valid
+struct HierarchicalStorageTree::BinaryReader
+{
+	const unsigned char* data;
+	size_t bytesLeft;
+	std::vector<std::wstring> names;
+
+	bool ReadNumber(unsigned int& number)
+	{
+		number = 0;
+		for (unsigned int shift = 0; (shift < 32) && (bytesLeft > 0); shift += 7)
+		{
+			unsigned char byte = *data;
+			++data;
+			--bytesLeft;
+			number |= (unsigned int)(byte & 0x7F) << shift;
+			if ((byte & 0x80) == 0)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Everything which is counted uses at least one byte, so a larger number can't be right
+	bool ReadCount(unsigned int& count)
+	{
+		return ReadNumber(count) && (count <= bytesLeft);
+	}
+
+	bool ReadName(std::wstring& name)
+	{
+		unsigned int nameNumber;
+		if (!ReadNumber(nameNumber) || (nameNumber > names.size()))
+		{
+			return false;
+		}
+		if (nameNumber == names.size())
+		{
+			unsigned int length;
+			if (!ReadCount(length))
+			{
+				return false;
+			}
+			std::wstring newName;
+			for (unsigned int i = 0; i < length; ++i)
+			{
+				unsigned int character;
+				if (!ReadNumber(character))
+				{
+					return false;
+				}
+				newName.push_back((wchar_t)character);
+			}
+			names.push_back(newName);
+		}
+		name = names[nameNumber];
+		return true;
+	}
+
+	bool ReadBuffer(Stream::Buffer& buffer)
+	{
+		unsigned int size;
+		if (!ReadCount(size))
+		{
+			return false;
+		}
+		buffer.Resize((Stream::IStream::SizeType)size);
+		if (size > 0)
+		{
+			std::copy(data, data + size, buffer.GetRawBuffer());
+		}
+		data += size;
+		bytesLeft -= size;
+		return true;
+	}
+
+	bool ReadNode(HierarchicalStorageNode& node, unsigned int depth)
+	{
+		unsigned int flags;
+		if ((depth > MaximumBinaryNodeDepth) || !ReadName(node._name) || !ReadNumber(flags))
+		{
+			return false;
+		}
+		node._binaryDataPresent = ((flags & BinaryDataPresentFlag) != 0);
+		node._inlineBinaryData = ((flags & InlineBinaryDataFlag) != 0);
+		if (node._binaryDataPresent && !ReadName(node._binaryDataName))
+		{
+			return false;
+		}
+		unsigned int attributeCount;
+		if (!ReadBuffer(node._dataStream) || !ReadCount(attributeCount))
+		{
+			return false;
+		}
+		for (unsigned int i = 0; i < attributeCount; ++i)
+		{
+			std::wstring name;
+			if (!ReadName(name))
+			{
+				return false;
+			}
+			HierarchicalStorageAttribute* attribute = new HierarchicalStorageAttribute(name);
+			node._attributes.push_back(HierarchicalStorageNode::AttributeListEntry(name, attribute));
+			if (!ReadBuffer(attribute->_buffer))
+			{
+				return false;
+			}
+		}
+		unsigned int childCount;
+		if (!ReadCount(childCount))
+		{
+			return false;
+		}
+		for (unsigned int i = 0; i < childCount; ++i)
+		{
+			if (!ReadNode((HierarchicalStorageNode&)node.CreateChild(), depth + 1))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+};
+
+//----------------------------------------------------------------------------------------------------------------------
+bool HierarchicalStorageTree::SaveTreeBinary(Stream::IStream& target) const
+{
+	BinaryWriter writer;
+	writer.output.assign(std::begin(BinarySignature), std::end(BinarySignature));
+	writer.WriteNode(*_root);
+	return target.WriteData(writer.output.data(), (Stream::IStream::SizeType)writer.output.size());
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool HierarchicalStorageTree::LoadTreeBinary(Stream::IStream& source)
+{
+	std::vector<unsigned char> data((size_t)(source.Size() - source.GetStreamPos()));
+	const size_t signatureSize = sizeof(BinarySignature);
+	if ((data.size() <= signatureSize) || !source.ReadData(data.data(), (Stream::IStream::SizeType)data.size()) || !std::equal(std::begin(BinarySignature), std::end(BinarySignature), data.begin()))
+	{
+		_errorString = L"The data isn't in the binary format";
+		return false;
+	}
+	BinaryReader reader = {data.data() + signatureSize, data.size() - signatureSize};
+	Initialize();
+	if (!reader.ReadNode(*_root, 0))
+	{
+		_errorString = L"The binary data is damaged";
+		return false;
+	}
+	return true;
 }
 
 //----------------------------------------------------------------------------------------------------------------------

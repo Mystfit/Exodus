@@ -13,6 +13,7 @@
 #include <set>
 #include <errno.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 #include <wctype.h>
 
@@ -42,6 +43,9 @@ static const unsigned int MaximumROMSize = 0x400000;
 
 // States which don't use a file are given to the system with this name
 static const char* const MemoryStatePath = "/Memory/State";
+
+// Every ZIP archive starts with this
+static const unsigned char ArchiveSignature[4] = {'P', 'K', 3, 4};
 
 // This only exists so that RunFrame always returns, in nanoseconds. The longest possible frame is 512 lines, or about 33ms, with the
 // 240 line mode on an NTSC console.
@@ -877,10 +881,24 @@ bool EmulatorHost::SaveState(std::vector<unsigned char>& data)
 //----------------------------------------------------------------------------------------------------------------------
 bool EmulatorHost::LoadState(const void* data, size_t size)
 {
-	AddFile(MemoryStatePath, std::vector<unsigned char>((const unsigned char*)data, (const unsigned char*)data + size));
-	bool result = LoadState(MemoryStatePath);
-	_files.erase(UTF8ToUTF16(MemoryStatePath));
-	return result;
+	// The libretro core used to save compressed states
+	if ((size >= sizeof(ArchiveSignature)) && (memcmp(data, ArchiveSignature, sizeof(ArchiveSignature)) == 0))
+	{
+		AddFile(MemoryStatePath, std::vector<unsigned char>((const unsigned char*)data, (const unsigned char*)data + size));
+		bool result = LoadState(MemoryStatePath);
+		_files.erase(UTF8ToUTF16(MemoryStatePath));
+		return result;
+	}
+
+	Stream::Buffer buffer((Stream::IStream::SizeType)size);
+	if (size > 0) memcpy(buffer.GetRawBuffer(), data, size);
+	bool result = _system->LoadStateFromStream(buffer, false);
+	_resendButtons = true;
+	if (result && !IsRunning())
+	{
+		_stoppedProcessors.clear();
+	}
+	return result || Fail("Could not load the state");
 }
 
 //----------------------------------------------------------------------------------------------------------------------

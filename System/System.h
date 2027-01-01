@@ -76,6 +76,7 @@ public:
 	// Savestate functions
 	virtual bool LoadState(const Marshal::In<std::wstring>& filePath, FileType fileType, bool debuggerState);
 	virtual bool SaveState(const Marshal::In<std::wstring>& filePath, FileType fileType, bool debuggerState);
+	virtual bool LoadStateFromStream(Stream::IStream& source, bool debuggerState);
 	virtual bool SaveStateToStream(Stream::IStream& target, bool debuggerState);
 	virtual Marshal::Ret<StateInfo> GetStateInfo(const Marshal::In<std::wstring>& filePath, FileType fileType) const;
 	virtual bool LoadModuleRelationshipsNode(IHierarchicalStorageNode& node, const Marshal::Out<ModuleRelationshipMap>& relationshipMap) const;
@@ -311,7 +312,8 @@ private:
 	unsigned int GetSystemSettingID(unsigned int moduleID, const std::wstring& systemSettingName) const;
 
 	// Savestate functions
-	bool BuildStateTree(HierarchicalStorageTree& tree, Image& screenshot, bool debuggerState) const;
+	bool RestoreStateTree(HierarchicalStorageTree& tree, const std::wstring& sourceName, bool debuggerState);
+	bool BuildStateTree(HierarchicalStorageTree& tree, Image* screenshot, bool debuggerState) const;
 	bool BuildStateArchive(HierarchicalStorageTree& tree, Image& screenshot, bool screenshotPresent, ZIPArchive& archive, std::wstring& errorString) const;
 	bool LoadPersistentStateForModule(const std::wstring& filePath, unsigned int moduleID, FileType fileType, bool returnSuccessOnNoFilePresent);
 	bool SavePersistentStateForModule(const std::wstring& filePath, unsigned int moduleID, FileType fileType, bool generateNoFileIfNoContentPresent);

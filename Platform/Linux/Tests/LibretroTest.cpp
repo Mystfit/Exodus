@@ -33,6 +33,10 @@ static const unsigned int RAMSize = 0x10000;
 static const unsigned int SRAMSize = 0x2000;
 static const unsigned int SRAMTestValue = 0x5A;
 
+// How many frames have to be the same after loading a state, and where the core keeps the size of the part it uses
+static const unsigned int StateFrameCount = 60;
+static const size_t StateSizeOffset = 8;
+
 // A 440Hz square wave
 static const unsigned int ToneRegister = 0x0FE;
 static const double ToneFrequency = 53634165.0 / 15.0 / (32.0 * ToneRegister);
@@ -80,13 +84,14 @@ static uint64_t GetChecksum(const unsigned char* data, size_t size)
 	return checksum;
 }
 
-// This doesn't compare pictures, because states don't keep the exact position in a line, so a few pixels can be different afterwards
-static std::vector<uint64_t> RunAndGetRAMChecksums(Core& core, unsigned int count)
+// Every picture and everything in the RAM
+static std::vector<uint64_t> RunAndGetChecksums(Core& core, unsigned int count)
 {
 	std::vector<uint64_t> checksums;
 	for (unsigned int i = 0; i < count; ++i)
 	{
 		core.run();
+		checksums.push_back(GetChecksum((const unsigned char*)frontend.pixels.data(), frontend.pixels.size() * sizeof(frontend.pixels[0])));
 		checksums.push_back(GetChecksum((const unsigned char*)core.getMemory(RETRO_MEMORY_SYSTEM_RAM), RAMSize));
 	}
 	return checksums;
@@ -194,17 +199,33 @@ static void TestStates(Core& core, const std::string& romPath)
 	core.Run(5);
 	CHECK(core.saveState(state.data(), state.size()));
 	std::vector<unsigned char> ram((unsigned char*)core.getMemory(RETRO_MEMORY_SYSTEM_RAM), (unsigned char*)core.getMemory(RETRO_MEMORY_SYSTEM_RAM) + RAMSize);
-	std::vector<uint64_t> checksums = RunAndGetRAMChecksums(core, 20);
-	CHECK(checksums.front() != checksums.back());
+	std::vector<uint64_t> checksums = RunAndGetChecksums(core, StateFrameCount);
+	CHECK(checksums[1] != checksums.back());
 	CHECK(core.loadState(state.data(), state.size()));
 	CHECK(memcmp(core.getMemory(RETRO_MEMORY_SYSTEM_RAM), ram.data(), RAMSize) == 0);
-	CHECK(RunAndGetRAMChecksums(core, 20) == checksums);
+	CHECK(RunAndGetChecksums(core, StateFrameCount) == checksums);
+
+	// What ran before loading it shouldn't matter
+	core.Run(7);
+	CHECK(core.loadState(state.data(), state.size()));
+	CHECK(RunAndGetChecksums(core, StateFrameCount) == checksums);
 
 	// The core could have been closed since the state was saved
 	core.unloadGame();
 	CHECK(core.Load(romPath));
 	CHECK(core.loadState(state.data(), state.size()));
-	CHECK(RunAndGetRAMChecksums(core, 20) == checksums);
+	CHECK(RunAndGetChecksums(core, StateFrameCount) == checksums);
+
+	// Damaged states shouldn't stop the game from running
+	core.Run(5);
+	for (size_t size : {(size_t)0, (size_t)20, (size_t)1000, (size_t)100000})
+	{
+		std::vector<unsigned char> damagedState = state;
+		uint32_t damagedSize = (uint32_t)size;
+		memcpy(&damagedState[StateSizeOffset], &damagedSize, sizeof(damagedSize));
+		CHECK(!core.loadState(damagedState.data(), damagedState.size()));
+		core.Run(1);
+	}
 
 	// A state which can't be used
 	unsigned int errorCount = frontend.errorCount;

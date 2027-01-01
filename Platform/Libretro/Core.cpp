@@ -31,8 +31,8 @@ static const double LinesPerFramePAL = 313.0;
 // The picture is this wide if the game changes the width partway through a frame. It's also more than the width with borders.
 static const unsigned int MaximumPictureWidth = 1280;
 
-// Frontends need the size of a state to stay the same, but Exodus compresses its states. This leaves plenty
-// of space for one where nothing can be compressed.
+// Frontends need the size of a state to stay the same, but it depends on what the console is doing. They're about 200KB, so this leaves
+// plenty of space.
 static const size_t StateSize = 1024 * 1024;
 static const char StateSignature[8] = {'E', 'X', 'O', 'D', 'U', 'S', '0', '1'};
 struct StateHeader

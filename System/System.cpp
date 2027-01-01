@@ -260,115 +260,15 @@ bool System::LoadState(const Marshal::In<std::wstring>& filePath, FileType fileT
 		}
 	}
 
-	// Validate the root node
-	IHierarchicalStorageNode& rootNode = tree.GetRootNode();
-	if (rootNode.GetName() != L"State")
-	{
-		WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to load state from file " + filePath + L" because the root node in the XML tree wasn't of type \"State\"!"));
-		if (running)
-		{
-			RunSystem();
-		}
-		return false;
-	}
-
-	// Restore system state from XML data
-	ModuleRelationshipMap relationshipMap;
-	std::list<IHierarchicalStorageNode*> childList = rootNode.GetChildList();
-	for (std::list<IHierarchicalStorageNode*>::iterator i = childList.begin(); i != childList.end(); ++i)
-	{
-		std::wstring elementName = (*i)->GetName();
-
-		// Load the device node
-		if (elementName == L"Device")
-		{
-			// Extract the mandatory attributes
-			IHierarchicalStorageAttribute* nameAttribute = (*i)->GetAttribute(L"Name");
-			IHierarchicalStorageAttribute* moduleIDAttribute = (*i)->GetAttribute(L"ModuleID");
-			if ((nameAttribute != 0) && (moduleIDAttribute != 0))
-			{
-				std::wstring deviceName = nameAttribute->GetValue();
-				unsigned int savedModuleID = moduleIDAttribute->ExtractValue<unsigned int>();
-
-				// Attempt to locate a matching loaded device
-				bool foundDevice = false;
-				IDevice* device = 0;
-				ModuleRelationshipMap::const_iterator relationshipMapIterator = relationshipMap.find(savedModuleID);
-				if (relationshipMapIterator != relationshipMap.end())
-				{
-					const ModuleRelationship& moduleRelationship = relationshipMapIterator->second;
-					if (moduleRelationship.foundMatch)
-					{
-						device = GetDevice(moduleRelationship.loadedModuleID, deviceName);
-						if (device != 0)
-						{
-							foundDevice = true;
-						}
-					}
-				}
-
-				// If we found a matching device, load the state for this device.
-				if (foundDevice)
-				{
-					if (debuggerState)
-					{
-						device->LoadDebuggerState(*(*i));
-					}
-					else
-					{
-						// Note that we negate the output line state here, and re-assert it
-						// after loading the state data. This is technically unnecessary
-						// when loading complete system states, but is very important when
-						// loading partial system states.
-						device->NegateCurrentOutputLineState();
-						device->LoadState(*(*i));
-						device->AssertCurrentOutputLineState();
-
-						// Older states don't contain the remaining time
-						double remainingTime;
-						if ((*i)->ExtractAttribute(L"RemainingTime", remainingTime))
-						{
-							((DeviceContext*)device->GetDeviceContext())->RestoreRemainingTime(remainingTime);
-						}
-					}
-				}
-
-				// If a matching loaded device couldn't be located, log an error.
-				if (!foundDevice)
-				{
-					WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"While loading state data from file " + filePath + L" state data was found for device " + deviceName + L" , which could not be located in the system. The state data for this device will be ignored, and the state will continue to load, but note that the system may not run as expected."));
-				}
-			}
-		}
-		// Load the ModuleRelationships node
-		else if (elementName == L"ModuleRelationships")
-		{
-			if (!LoadModuleRelationshipsNode(*(*i), relationshipMap))
-			{
-				WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to load state from file " + filePath + L" because the ModuleRelationships node could not be loaded!"));
-				if (running)
-				{
-					RunSystem();
-				}
-				return false;
-			}
-		}
-		else
-		{
-			// Log a warning for an unrecognized element
-			WriteLogEvent(LogEntry(LogEntry::EventLevel::Warning, L"System", L"Unrecognized element: " + elementName + L" when loading state from file " + filePath + L"."));
-		}
-	}
-
-	// Log the event
-	WriteLogEvent(LogEntry(LogEntry::EventLevel::Info, L"System", L"Loaded state from file " + filePath));
+	// Restore the system state from the XML data
+	bool result = RestoreStateTree(tree, L"file " + filePath, debuggerState);
 
 	// Restore running state
 	if (running)
 	{
 		RunSystem();
 	}
-	return true;
+	return result;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -381,7 +281,7 @@ bool System::SaveState(const Marshal::In<std::wstring>& filePath, FileType fileT
 	// Create the new savestate XML tree
 	HierarchicalStorageTree tree;
 	Image screenshot;
-	bool screenshotPresent = BuildStateTree(tree, screenshot, debuggerState);
+	bool screenshotPresent = BuildStateTree(tree, &screenshot, debuggerState);
 
 	if (fileType == FileType::ZIP)
 	{
@@ -527,6 +427,39 @@ bool System::SaveState(const Marshal::In<std::wstring>& filePath, FileType fileT
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+bool System::LoadStateFromStream(Stream::IStream& source, bool debuggerState)
+{
+	// Save running state and pause system
+	bool running = SystemRunning();
+	StopSystem();
+
+	// If the system is waiting to be initialized when it next runs, do it now. Otherwise, the
+	// state we're about to load would be lost.
+	if (_initialize)
+	{
+		InitializeInternal();
+		_initialize = false;
+	}
+
+	// Load the savestate from the source
+	HierarchicalStorageTree tree;
+	tree.SetStorageMode(IHierarchicalStorageTree::StorageMode::Binary);
+	bool result = tree.LoadTree(source);
+	if (!result)
+	{
+		WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to load state from memory because the structure could not be decoded! The error string is as follows: " + tree.GetErrorString()));
+	}
+	result = result && RestoreStateTree(tree, L"memory", debuggerState);
+
+	// Restore running state
+	if (running)
+	{
+		RunSystem();
+	}
+	return result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 bool System::SaveStateToStream(Stream::IStream& target, bool debuggerState)
 {
 	// Save running state and pause system
@@ -535,19 +468,12 @@ bool System::SaveStateToStream(Stream::IStream& target, bool debuggerState)
 
 	// Create the savestate, and write it to the target
 	HierarchicalStorageTree tree;
-	Image screenshot;
-	bool screenshotPresent = BuildStateTree(tree, screenshot, debuggerState);
-	ZIPArchive archive;
-	std::wstring errorString;
-	bool result = BuildStateArchive(tree, screenshot, screenshotPresent, archive, errorString);
-	if (result && !archive.SaveToStream(target))
-	{
-		errorString = L"there was an error saving the zip structure to the stream!";
-		result = false;
-	}
+	tree.SetStorageMode(IHierarchicalStorageTree::StorageMode::Binary);
+	BuildStateTree(tree, 0, debuggerState);
+	bool result = tree.SaveTree(target);
 	if (!result)
 	{
-		WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to save state because " + errorString));
+		WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to save state because there was an error writing to the stream!"));
 	}
 
 	// Restore running state
@@ -559,7 +485,104 @@ bool System::SaveStateToStream(Stream::IStream& target, bool debuggerState)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-bool System::BuildStateTree(HierarchicalStorageTree& tree, Image& screenshot, bool debuggerState) const
+bool System::RestoreStateTree(HierarchicalStorageTree& tree, const std::wstring& sourceName, bool debuggerState)
+{
+	// Validate the root node
+	IHierarchicalStorageNode& rootNode = tree.GetRootNode();
+	if (rootNode.GetName() != L"State")
+	{
+		WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to load state from " + sourceName + L" because the root node in the XML tree wasn't of type \"State\"!"));
+		return false;
+	}
+
+	// Find the loaded device which matches each saved one
+	ModuleRelationshipMap relationshipMap;
+	std::list<std::pair<IDevice*, IHierarchicalStorageNode*>> savedDevices;
+	std::list<IHierarchicalStorageNode*> childList = rootNode.GetChildList();
+	for (std::list<IHierarchicalStorageNode*>::iterator i = childList.begin(); i != childList.end(); ++i)
+	{
+		std::wstring elementName = (*i)->GetName();
+
+		// Load the device node
+		if (elementName == L"Device")
+		{
+			// Extract the mandatory attributes
+			IHierarchicalStorageAttribute* nameAttribute = (*i)->GetAttribute(L"Name");
+			IHierarchicalStorageAttribute* moduleIDAttribute = (*i)->GetAttribute(L"ModuleID");
+			if ((nameAttribute != 0) && (moduleIDAttribute != 0))
+			{
+				std::wstring deviceName = nameAttribute->GetValue();
+				unsigned int savedModuleID = moduleIDAttribute->ExtractValue<unsigned int>();
+
+				// Attempt to locate a matching loaded device
+				IDevice* device = 0;
+				ModuleRelationshipMap::const_iterator relationshipMapIterator = relationshipMap.find(savedModuleID);
+				if ((relationshipMapIterator != relationshipMap.end()) && relationshipMapIterator->second.foundMatch)
+				{
+					device = GetDevice(relationshipMapIterator->second.loadedModuleID, deviceName);
+				}
+
+				// If a matching loaded device couldn't be located, log an error.
+				if (device != 0)
+				{
+					savedDevices.push_back(std::make_pair(device, *i));
+				}
+				else
+				{
+					WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"While loading state data from " + sourceName + L" state data was found for device " + deviceName + L" , which could not be located in the system. The state data for this device will be ignored, and the state will continue to load, but note that the system may not run as expected."));
+				}
+			}
+		}
+		// Load the ModuleRelationships node
+		else if (elementName == L"ModuleRelationships")
+		{
+			if (!LoadModuleRelationshipsNode(*(*i), relationshipMap))
+			{
+				WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"System", L"Failed to load state from " + sourceName + L" because the ModuleRelationships node could not be loaded!"));
+				return false;
+			}
+		}
+		// The Info node describes the state, and isn't part of it
+		else if (elementName != L"Info")
+		{
+			// Log a warning for an unrecognized element
+			WriteLogEvent(LogEntry(LogEntry::EventLevel::Warning, L"System", L"Unrecognized element: " + elementName + L" when loading state from " + sourceName + L"."));
+		}
+	}
+
+	// Load the state for each device
+	for (std::list<std::pair<IDevice*, IHierarchicalStorageNode*>>::iterator i = savedDevices.begin(); i != savedDevices.end(); ++i)
+	{
+		IDevice* device = i->first;
+		IHierarchicalStorageNode& node = *i->second;
+		if (debuggerState)
+		{
+			device->LoadDebuggerState(node);
+			continue;
+		}
+
+		// Note that we negate the output line state here, and re-assert it after loading the
+		// state data. This is technically unnecessary when loading complete system states, but
+		// is very important when loading partial system states.
+		device->NegateCurrentOutputLineState();
+		device->LoadState(node);
+		device->AssertCurrentOutputLineState();
+
+		// Older states don't contain the remaining time
+		double remainingTime;
+		if (node.ExtractAttribute(L"RemainingTime", remainingTime))
+		{
+			((DeviceContext*)device->GetDeviceContext())->RestoreRemainingTime(remainingTime);
+		}
+	}
+
+	// Log the event
+	WriteLogEvent(LogEntry(LogEntry::EventLevel::Info, L"System", L"Loaded state from " + sourceName));
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool System::BuildStateTree(HierarchicalStorageTree& tree, Image* screenshot, bool debuggerState) const
 {
 	tree.GetRootNode().SetName(L"State");
 
@@ -570,11 +593,11 @@ bool System::BuildStateTree(HierarchicalStorageTree& tree, Image& screenshot, bo
 	stateInfo.CreateAttribute(L"CreationTime", timestamp.GetTime());
 	stateInfo.CreateAttribute(L"DebuggerState", debuggerState);
 	bool screenshotPresent = false;
-	if (!debuggerState)
+	if (!debuggerState && (screenshot != 0))
 	{
 		for (DeviceArray::const_iterator i = _devices.begin(); i != _devices.end(); ++i)
 		{
-			screenshotPresent |= (*i)->GetTargetDevice().GetScreenshot(screenshot);
+			screenshotPresent |= (*i)->GetTargetDevice().GetScreenshot(*screenshot);
 		}
 		if (screenshotPresent)
 		{

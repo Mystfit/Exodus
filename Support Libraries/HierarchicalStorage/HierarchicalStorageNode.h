@@ -9,6 +9,9 @@
 
 class HierarchicalStorageNode :public IHierarchicalStorageNode
 {
+	// This needs direct access to the data to load and save it quickly in binary form
+	friend class HierarchicalStorageTree;
+
 public:
 	// Constructors
 	HierarchicalStorageNode();

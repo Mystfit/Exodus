@@ -117,7 +117,7 @@ public:
 	bool SaveState(const std::string& path, bool debuggerState = false);
 	bool LoadState(const std::string& path, bool debuggerState = false);
 
-	// The same as a compressed state of the console, without using a file
+	// The state of the console in memory. This is much faster than a file, and doesn't have a picture. Compressed states can also be loaded.
 	bool SaveState(std::vector<unsigned char>& data);
 	bool LoadState(const void* data, size_t size);
 

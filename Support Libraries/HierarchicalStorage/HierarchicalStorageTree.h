@@ -20,8 +20,8 @@ public:
 	~HierarchicalStorageTree();
 	void Initialize();
 
-	// Save/Load functions
-	//##TODO## Take the storage mode into account when saving and loading
+	// Save/Load functions. The storage mode selects the format. The binary format is much faster than XML, and always contains all
+	// of the binary data. It keeps the names of everything, so it's no more dependent on the version of a device than XML is.
 	virtual bool SaveTree(Stream::IStream& target);
 	virtual bool LoadTree(Stream::IStream& source);
 
@@ -39,7 +39,16 @@ public:
 	virtual Marshal::Ret<std::list<IHierarchicalStorageNode*>> GetBinaryDataNodeList();
 
 private:
+	// Structures
+	struct BinaryWriter;
+	struct BinaryReader;
+
+private:
 	// Save/Load functions
+	bool SaveTreeXML(Stream::IStream& target);
+	bool LoadTreeXML(Stream::IStream& source);
+	bool SaveTreeBinary(Stream::IStream& target) const;
+	bool LoadTreeBinary(Stream::IStream& source);
 	bool SaveNode(IHierarchicalStorageNode& node, Stream::IStream& stream, const std::wstring& indentPrefix) const;
 	static void XMLCALL LoadStartElement(void *userData, const XML_Char *aname, const XML_Char **aatts);
 	static void XMLCALL LoadEndElement(void *userData, const XML_Char *aname);

@@ -214,6 +214,19 @@ int main()
 	CHECK(ReadButtons(*host, 0, true) == 0);
 	CHECK(!host->LoadState(directory + "/missing.zip"));
 
+	// States in memory, and a compressed one which was read from a file
+	std::vector<unsigned char> memoryState;
+	unsigned int memoryLoopCount = ReadRAM(*host, LoopCount);
+	CHECK(host->SaveState(memoryState));
+	host->GetSystem().ExecuteSystemStep(100000000.0);
+	CHECK(ReadRAM(*host, LoopCount) != memoryLoopCount);
+	CHECK(host->LoadState(memoryState.data(), memoryState.size()) && (ReadRAM(*host, LoopCount) == memoryLoopCount));
+	CHECK(!host->LoadState(memoryState.data(), memoryState.size() / 2) && !host->LoadState(memoryState.data(), 0));
+	CHECK(ReadRAM(*host, LoopCount) == memoryLoopCount);
+	std::vector<unsigned char> compressedState;
+	CHECK(host->ReadFile(statePath, compressedState) && host->LoadState(compressedState.data(), compressedState.size()));
+	CHECK(host->LoadState(memoryState.data(), memoryState.size()));
+
 	// States which aren't compressed, and debugger states. Neither type can be loaded as the other.
 	std::string xmlStatePath = directory + "/states/test.xml";
 	std::string debuggerStatePath = directory + "/states/debugger.zip";
