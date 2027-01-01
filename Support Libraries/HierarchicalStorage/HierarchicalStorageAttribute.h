@@ -21,6 +21,12 @@ protected:
 	virtual Stream::IStream& GetInternalStream() const;
 
 private:
+	// Constants
+	// A tree can have thousands of entries, and almost all of them are very small. The default
+	// for a buffer is much larger than this, and makes it slow to save and load a tree.
+	static const Stream::IStream::SizeType BufferSizeIncrement = 32;
+
+private:
 	std::wstring _name;
 	mutable Stream::Buffer _buffer;
 };
