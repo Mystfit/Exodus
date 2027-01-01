@@ -197,6 +197,13 @@ void DeviceContext::ClearRemainingTime()
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+void DeviceContext::RestoreRemainingTime(double remainingTime)
+{
+	_remainingTime = remainingTime;
+	_remainingTimeBackup = remainingTime;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // Device interface
 //----------------------------------------------------------------------------------------------------------------------
 void DeviceContext::SetDeviceIndexNo(unsigned int deviceIndexNo)
