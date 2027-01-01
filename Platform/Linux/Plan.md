@@ -24,7 +24,7 @@ The Windows and macOS versions must keep working. Nothing here should change how
 | 2 | Playable SDL3 program | Written and tested with scripts. Needs playing with a real window, speakers and gamepad. |
 | 3 | Debugger windows | Done, including everything else the Windows version offers. Needs using on a real project. |
 | 4 | Run exactly one frame | Done |
-| 5 | Libretro core | Steps 1 and 2 of 3 done |
+| 5 | Libretro core | Done. Needs playing with real games in RetroArch. |
 | 6 | Save states in memory | Not started |
 | 7 | Speed, memory and accuracy | Not started |
 | 8 | Move macOS and Windows to the SDL3 version | Not started. Ask the owner first. |
@@ -296,12 +296,29 @@ loaded a state, reset it, saved the backup RAM and unloaded it. The address sani
 This is an option, which is off by default. The SDL3 application stays the main debugger, because it has windows for choosing files, sharp text, and
 its own keys.
 
-- [ ] Draw with OpenGL, using `RETRO_ENVIRONMENT_SET_HW_RENDER`. Without a graphics card, three windows took 18ms of each 16.7ms frame at
-      1280x720. With no windows open, drawing took 2ms.
-- [ ] An `IDebuggerPlatform` without windows for choosing files, as libretro has none. Use a fixed folder.
-- [ ] `Debugger` runs the system freely when the user chooses Run or steps. `retro_run` has to take over from that, and keep drawing while the
-      console is stopped.
-- [ ] Explain that RetroArch's Game Focus mode is needed for the keys.
+- [x] `OpenGLRenderer` draws with OpenGL, which the core asks for with `RETRO_ENVIRONMENT_SET_HW_RENDER`. It uses ImGui's own OpenGL code. The
+      frontend gives the address of each function, so the core isn't linked with OpenGL. The frontend can replace the context at any time, such as
+      when it changes to full screen, and all of the textures are then created again.
+- [x] `CoreDebugger` shows the windows and implements `IDebuggerPlatform`. `FileWindow` chooses files, in a fixed folder or with a full path.
+- [x] `EmulatorHost` has `runInFrames`. "Running" then only means that `retro_run` should run the next frame. Breakpoints and steps which take
+      longer than a frame continue in the next one, and the windows are still drawn while the console is stopped. Neither the system nor the
+      devices changed.
+- [x] The menu and Readme.md explain that RetroArch's Game Focus is needed for the keys.
+- [x] The option for the debugger is only read when a game is loaded, because RetroArch has to create the context then.
+- [x] The picture is always the same size as the window, and the text follows the scale of the system. Libretro gives neither. The size comes from
+      EGL or GLX, and the scale from Wayland or X11. Other systems use 1280x720 and a scale of 1, unless the user changes the options.
+- [x] Only one mouse cursor is visible. Libretro doesn't say when the frontend hides the normal one, so `FrontendWindow` checks if the window
+      started in full screen, and `GameFocus` checks if the frontend sends keys which it normally keeps.
+- [ ] Windows keep their size in pixels when the scale changes, so a layout from another scale can look cramped. The application does this too.
+- [ ] With several monitors which have different scales, a window which doesn't cover one uses the scale of the first.
+- [ ] Use it in RetroArch with a real game, mouse and screen, and with a frontend or computer which doesn't have OpenGL.
+
+**Checked:** `exodus-libretro-debugger-test` uses the windows with a mouse and keyboard, and OpenGL without a window. It steps, uses breakpoints,
+changes memory, saves a file, and replaces the context with and without a warning. `exodus-debugger-test --frames` runs every check of the
+application's debugger one frame at a time. Both passed 15 times in a row, and with the address sanitizer and ImGui's own checks. RetroArch 1.22.2, in a
+hidden session, showed the windows, stepped, and changed to full screen and back. In a hidden Hyprland session with a scale of 1.33, using Wayland and
+X11, it filled the window and showed one cursor in a window, with Game Focus, and in both RetroArch's and Hyprland's full screen. With the option off, the pictures are the same as before, and the
+core doesn't ask for OpenGL. Three open windows add 0.8ms to each frame, compared with 18ms for the prototype, which didn't use the graphics card.
 
 ## Stage 6: save states in memory
 
@@ -352,8 +369,8 @@ testing on a real machine, so agree the timing with the owner first.
 
 ## Handover
 
-- **Last worked on:** stage 5, step 2.
-- **Next:** stage 5, step 3. Also play real games in RetroArch, and debug a project with the real window.
+- **Last worked on:** stage 5, step 3.
+- **Next:** play and debug real games in RetroArch, and debug a project with the real window. Then stage 6.
 - **Not checked:** that Windows and macOS still build. Stages 1 to 5 changed shared code, so build both before merging. On Linux, the shared
   and user interface source passes a syntax check against the macOS headers, apart from five files which failed before too. Nothing has
   been compiled with Visual Studio.

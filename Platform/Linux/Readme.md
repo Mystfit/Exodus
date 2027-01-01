@@ -15,7 +15,7 @@ ctest --test-dir build-linux
 
 | CMake option | Purpose |
 | --- | --- |
-| `-DEXODUS_BUILD_SDL=OFF` | Don't build the application. SDL3 and Dear ImGui aren't needed. |
+| `-DEXODUS_BUILD_SDL=OFF` | Don't build the application. SDL3 isn't needed. |
 | `-DEXODUS_BUILD_LIBRETRO=OFF` | Don't build the libretro core, which compiles the plugins a second time |
 | `-DFETCHCONTENT_SOURCE_DIR_IMGUI=path` | Use a copy of Dear ImGui which has already been downloaded |
 
@@ -95,7 +95,7 @@ These work in every window:
 
 ## Playing games in RetroArch
 
-The build also makes a libretro core, for playing games in RetroArch or another libretro frontend. It doesn't have the debugger yet.
+The build also makes a libretro core, for playing games in RetroArch or another libretro frontend.
 
 ```bash
 retroarch -L build-linux/exodus_libretro.so game.bin
@@ -113,6 +113,27 @@ file, and doesn't need the `plugins` and `Modules` folders.
 - The region and borders are in Core Options. The 3 button controller is in Controls, for games which don't work with 6 buttons.
 - RetroArch keeps the backup RAM and states, so they're separate from the application's.
 - Rewind, run-ahead and netplay aren't supported.
+
+### Debugging in RetroArch
+
+The core has the same debugger windows as the application. Turn on **Debugger** in Core Options, then close the game and load it again. "Restart"
+isn't enough. This needs OpenGL 3.2. If the frontend doesn't have it, the core shows a message and runs without the debugger.
+
+- Open windows from the **Debug** menu, with the mouse.
+- The keys are the same as in the application, but RetroArch uses most of them itself. Turn on its **Game Focus** to send them to the
+  debugger, with Scroll Lock unless you've changed it. Turn it off again to use RetroArch's keys.
+- While you type in a debugger window, the game doesn't get those keys as controller buttons.
+- The debugger fills the window, and its text has the same scale as the system. If either is wrong, change **Debugger Resolution** or **Debugger
+  Scale** in Core Options. RetroArch's aspect ratio has to be "Core Provided", or it stretches the picture or leaves space around it.
+- RetroArch hides the normal mouse cursor in full screen and with Game Focus, so the debugger then draws its own. If you see two cursors, or none,
+  change **Debugger Mouse Cursor**. RetroArch's own key for capturing the mouse can cause that.
+- The console can be paused from RetroArch or from the debugger. Use the debugger's, as the windows can't be used while RetroArch is paused.
+- The windows, breakpoints and files you save are in `Exodus Debugger`, in RetroArch's folder for saved games. To choose a file somewhere else, type
+  its full path.
+- Copying text only works between the debugger's own windows, because a core can't use the clipboard.
+- There's no "Turn Off and On". Use "Press Reset Button", or close the game and load it again.
+
+The application is better for debugging for a long time. It has normal windows for choosing files, the clipboard, and all of its keys.
 
 ## Running without a window
 
@@ -142,12 +163,13 @@ When running freely it usually stops a few frames late. It doesn't save backup R
 | `../Common/Picture`, `../Common/Settings` | Copy the picture from the VDP, and keep settings in a file |
 | `../Debugger` | The debugger windows. `Debugger` manages them, and they're in the files ending in `Window` or `Windows`. They don't use SDL: what they need from the program is in `IDebuggerPlatform`. |
 | `../SDL` | The application: window, sound, input and menus |
-| `../Libretro` | The libretro core. `Core` has the functions a frontend calls. |
+| `../Libretro` | The libretro core. `Core` has the functions a frontend calls. `CoreDebugger` shows the debugger, using `OpenGLRenderer` to draw it and `FileWindow` to choose files. `FrontendWindow` and `Monitors` find the size and scale of the window, and `GameFocus` works out who has the keyboard. |
 | `Headless/Main.cpp` | The program without a window |
 | `Tests/HostTest.cpp` | Checks controllers, regions, resets, states, backup RAM, ZIP files and the boot ROM, using ROMs which it generates |
-| `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints, debugger states and the trace |
+| `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints, debugger states and the trace. With `--frames`, it runs one frame at a time, as the libretro core does. |
 | `Tests/FrameTest.cpp` | Checks running one frame at a time. `exodus-frame-test Tests/FrameChecksums.txt rom.bin...` compares 100 frames of the test ROMs, and checks that running freely gives the same pictures. |
 | `Tests/LibretroTest.cpp` | Checks the libretro core. `exodus-libretro-test rom.bin...` compares its pictures with the ones from the plugins. |
+| `Tests/LibretroDebuggerTest.cpp` | Checks the debugger in the libretro core, with OpenGL but no window. `exodus-libretro-debugger-test directory` also saves pictures of it. |
 
 The build defines `EXODUS_NO_WIN32`. Shared code then uses standard C++ and POSIX instead of the Win32 API, and leaves out the
 existing user interface. Nothing comes from the macOS port. The linker rejects unresolved symbols, so a new use of a Win32 function

@@ -3,7 +3,7 @@ title: Linux gets a new front end on SDL3 and Dear ImGui instead of another set 
 author: Byron
 date: 2026-12-31
 branch: linux-support
-cost: { minutes: 260, tokens: 2116657 }
+cost: { minutes: 309, tokens: 2773206 }
 id: l-fbb20427
 scope: repo
 status: active
@@ -59,6 +59,16 @@ In the code: `Platform/Libretro/Core.cpp`, `Platform/Libretro/AudioMixer.cpp`, `
 - Move both halves of the VDP to the horizontal blanking point of the new width, because the old position doesn't exist in the narrower mode and each half handled that differently.
 
 In the code: `_hcounter` in `AdvanceProcessorState` (`Devices/315-5313/S315-5313_General.cpp`), `_renderDigitalHCounterPos` in `AdvanceRenderProcess` (`Devices/315-5313/S315-5313_Rendering.cpp`) and `hcounterCurrent` in `AdvanceHVCounterSession` (`Devices/315-5313/S315-5313_Timing.cpp`) must change together. Reverting it also needs the old `Platform/Linux/Tests/FrameChecksums.txt`.
+- The host has a mode where "running" is only a flag, and the frontend's call for each frame does the work. A core mustn't emulate between those calls, but the debugger windows expect Run and Stop to work as they do in the application. This kept every window unchanged, and needed nothing in the system or devices.
+- OpenGL functions come from the frontend instead of being linked. RetroArch already loads SDL2 and its own OpenGL, and a second copy in the core called the wrong functions or closed a shared library when it was unloaded.
+- The debugger option is only read when a game is loaded, because the frontend creates its OpenGL context then. RetroArch's "Restart" only presses reset.
+- The game loses its controller buttons only while a key is held and a debugger window wants it. Blocking them whenever a window had the focus also stopped a gamepad from working.
+
+In the code: `Configuration::runInFrames` in `Platform/Common/EmulatorHost.h`, `Platform/Libretro/OpenGLRenderer.cpp`, `CoreDebugger::UsesKeyboard` in `Platform/Libretro/CoreDebugger.cpp`, `Game::Run` in `Platform/Libretro/Core.cpp`.
+- The picture is the size of the window instead of a fixed resolution. The user saw the debugger leave part of a 3:2 screen empty, and text which ignored the scale of the system. Libretro gives neither, so the size comes from the surface of the OpenGL context, and the scale from a short Wayland or X11 request.
+- The core draws its own cursor only when the frontend hides the normal one, as the user saw two. Libretro doesn't say when that is. A key which the frontend normally keeps, but now sends, shows that Game Focus is on.
+
+In the code: `Platform/Libretro/FrontendWindow.cpp`, `Platform/Libretro/Monitors.cpp`, `Platform/Libretro/GameFocus.cpp`, `CoreDebugger::UpdateCursor`.
 
 ## Tried and ruled out
 - Libretro as the only front end: it has no way to show the debugger.
@@ -76,6 +86,10 @@ In the code: `_hcounter` in `AdvanceProcessorState` (`Devices/315-5313/S315-5313
 - Relative paths for files in memory: the system adds the folder of the module which uses them, so a ROM couldn't be found.
 - Comparing whole pictures after loading a state, or the very first picture: neither is repeatable, because of the VDP and not the core. Compare RAM, or skip the first picture.
 - Only checking the table bounds: it stops the memory errors, but the drawing still moves about 100 pixels further out of step with each change from 320 to 256, because the two counters still disagree.
+- Drawing the windows in software: 18ms of each 16.7ms frame for three windows, compared with 0.8ms using OpenGL.
+- Declaring OpenGL as a required API in `exodus_libretro.info`: the core works without it, so a frontend could refuse to play games for no reason.
+- Finding EGL functions with the frontend's `get_proc_address`: with GLX it returns something for EGL names too, and calling that gave a display which didn't exist. Use the library which is already loaded, and check that it has the current context.
+- The scale from `wl_output`: it's rounded up, so 1.33 becomes 2. Divide the size of the mode by the logical size from `xdg_output` instead.
 
 ## Watch out
 - `YM2612` and `SN76489` open their audio stream in the constructor, before the system interface is set. The host's output has to be connected in `BuildDevice`.
@@ -93,3 +107,7 @@ In the code: `_hcounter` in `AdvanceProcessorState` (`Devices/315-5313/S315-5313
 - To compare two builds of the application, set `RunWhenOpened` to 0 and use Shift+F3. Pausing a running game stops in a different place each time.
 - The VDP reads past the end of its tables when the width changes from 320 to 256, or on a reset. The address sanitizer reports it for any ROM which does that, so use `halt_on_error=0` to check the rest.
 - `SetOutputRenderSyncMessages(true)` makes the VDP report when its two halves disagree. Use it after any change to the counters, because the test ROMs only change width once and don't show the drift.
+- Testing RetroArch with SDL's offscreen driver isn't enough once a core asks for OpenGL. It ignores that setting and can choose KMS, which tries to change the mode of the real screen. Run it in a sandbox without `/dev/dri/card*`, with only the render device, and a virtual compositor.
+- While Game Focus is on, RetroArch reads relative mouse movement, so a script which sends absolute positions appears to put the pointer in a corner.
+- Mesa starts more shader compiler threads each time a context is created, up to a limit. They look like a leak in the core, but aren't.
+- `kwin_wayland --virtual --scale` makes a larger screen with a scale of 1. Set the scale with `kscreen-doctor` afterwards. Hyprland needs to run inside another compositor in a sandbox, and version 0.57 uses Lua settings.

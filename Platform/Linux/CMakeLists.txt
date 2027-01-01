@@ -122,6 +122,21 @@ add_test(NAME debugger COMMAND exodus-debugger-test)
 add_test(NAME debugger-frames COMMAND exodus-debugger-test --frames)
 add_test(NAME frame COMMAND exodus-frame-test)
 
+if(EXODUS_BUILD_SDL OR EXODUS_BUILD_LIBRETRO)
+	include(FetchContent)
+	# To use a copy which has already been downloaded, add -DFETCHCONTENT_SOURCE_DIR_IMGUI=path
+	FetchContent_Declare(imgui URL "https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b-docking.tar.gz"
+		URL_HASH SHA256=90ded916bd57db2e0e171b6b098940a47c6f5042725dcdc67fb19940ca8bfdcc)
+	FetchContent_MakeAvailable(imgui)
+	add_library(ImGui STATIC "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp" "${imgui_SOURCE_DIR}/imgui_tables.cpp" "${imgui_SOURCE_DIR}/imgui_widgets.cpp")
+	target_include_directories(ImGui SYSTEM PUBLIC "${imgui_SOURCE_DIR}")
+
+	# The debugger windows don't use SDL, so that the libretro core can show them too
+	file(GLOB debuggerSources CONFIGURE_DEPENDS "${EXODUS_DIR}/Platform/Debugger/*.cpp")
+	add_library(DebuggerWindows STATIC ${debuggerSources})
+	target_link_libraries(DebuggerWindows PUBLIC EmulatorHost ImGui)
+endif()
+
 if(EXODUS_BUILD_LIBRETRO)
 	# Put the modules in the core too
 	set(builtInModules "${CMAKE_CURRENT_BINARY_DIR}/BuiltInModules.cpp")
@@ -146,12 +161,13 @@ const size_t BuiltInModuleCount = @moduleCount@;
 ")
 
 	file(GLOB sources CONFIGURE_DEPENDS "${EXODUS_DIR}/Platform/Libretro/*.cpp")
-	add_library(exodus_libretro MODULE ${sources} "${builtInModules}")
+	# ImGui's OpenGL functions come from the frontend, so this doesn't need to link with OpenGL
+	add_library(exodus_libretro MODULE ${sources} "${builtInModules}" "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp")
 	foreach(plugin ${EXODUS_PLUGINS})
 		target_link_libraries(exodus_libretro PRIVATE ${plugin}-builtin)
 		target_sources(exodus_libretro PRIVATE $<TARGET_OBJECTS:${plugin}-builtin>)
 	endforeach()
-	target_link_libraries(exodus_libretro PRIVATE EmulatorHost)
+	target_link_libraries(exodus_libretro PRIVATE DebuggerWindows)
 	target_include_directories(exodus_libretro PRIVATE "${EXODUS_DIR}/Platform/Libretro")
 	target_compile_definitions(exodus_libretro PRIVATE EXODUS_LIBRETRO_VERSION="2.1")
 	target_link_options(exodus_libretro PRIVATE LINKER:--no-undefined "LINKER:--version-script=${EXODUS_DIR}/Platform/Libretro/exports.map")
@@ -162,23 +178,18 @@ const size_t BuiltInModuleCount = @moduleCount@;
 	exodus_program(exodus-libretro-test Tests/LibretroTest.cpp)
 	add_dependencies(exodus-libretro-test exodus_libretro)
 	add_test(NAME libretro COMMAND exodus-libretro-test)
+	find_package(OpenGL COMPONENTS EGL OpenGL)
+	if(TARGET OpenGL::EGL AND TARGET OpenGL::OpenGL)
+		exodus_program(exodus-libretro-debugger-test Tests/LibretroDebuggerTest.cpp)
+		target_link_libraries(exodus-libretro-debugger-test PRIVATE OpenGL::EGL OpenGL::OpenGL)
+		add_dependencies(exodus-libretro-debugger-test exodus_libretro)
+		add_test(NAME libretro-debugger COMMAND exodus-libretro-debugger-test)
+		set_tests_properties(libretro-debugger PROPERTIES SKIP_RETURN_CODE 77)
+	endif()
 endif()
 
 if(EXODUS_BUILD_SDL)
 	find_package(SDL3 REQUIRED)
-	include(FetchContent)
-	# To use a copy which has already been downloaded, add -DFETCHCONTENT_SOURCE_DIR_IMGUI=path
-	FetchContent_Declare(imgui URL "https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b-docking.tar.gz"
-		URL_HASH SHA256=90ded916bd57db2e0e171b6b098940a47c6f5042725dcdc67fb19940ca8bfdcc)
-	FetchContent_MakeAvailable(imgui)
-	add_library(ImGui STATIC "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp" "${imgui_SOURCE_DIR}/imgui_tables.cpp" "${imgui_SOURCE_DIR}/imgui_widgets.cpp")
-	target_include_directories(ImGui SYSTEM PUBLIC "${imgui_SOURCE_DIR}")
-
-	# The debugger windows don't use SDL, so that other programs can show them too
-	file(GLOB debuggerSources CONFIGURE_DEPENDS "${EXODUS_DIR}/Platform/Debugger/*.cpp")
-	add_library(DebuggerWindows STATIC ${debuggerSources})
-	target_link_libraries(DebuggerWindows PUBLIC EmulatorHost ImGui)
-
 	file(GLOB sources CONFIGURE_DEPENDS "${EXODUS_DIR}/Platform/SDL/*.cpp")
 	exodus_program(exodus ${sources} "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
 	target_link_libraries(exodus PRIVATE DebuggerWindows SDL3::SDL3)

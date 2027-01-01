@@ -3,6 +3,7 @@
 #include "libretro.h"
 #include "AudioMixer.h"
 #include "BuiltInFiles.h"
+#include "CoreDebugger.h"
 #include "MemoryCopy.h"
 #include "../Common/EmulatorHost.h"
 #include "../Common/Picture.h"
@@ -49,8 +50,21 @@ static const unsigned int SixButtonController = RETRO_DEVICE_SUBCLASS(RETRO_DEVI
 
 static const char* const RegionOption = "exodus_region";
 static const char* const BordersOption = "exodus_borders";
+static const char* const DebuggerOption = "exodus_debugger";
+static const char* const DebuggerSizeOption = "exodus_debugger_resolution";
+static const char* const DebuggerScaleOption = "exodus_debugger_scale";
+static const char* const DebuggerCursorOption = "exodus_debugger_cursor";
+static const char* const AutomaticValue = "auto";
+static const char* const ShownValue = "shown";
+static const char* const HiddenValue = "hidden";
 static const char* const EnabledValue = "enabled";
 static const char* const DisabledValue = "disabled";
+
+// The debugger keeps its files here, in the folder where the frontend puts saved games
+static const char* const DebuggerDirectory = "Exodus Debugger";
+
+// How long the frontend shows a message, in frames
+static const unsigned int MessageFrameCount = 300;
 
 // The buttons on the controller are in the same places as on a Mega Drive controller
 struct ButtonMapping { unsigned int libretroButton; EmulatorHost::Button button; const char* name; };
@@ -97,6 +111,29 @@ static std::string GetOption(const char* key)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+// Shows a message to the user, as well as writing it to the log
+static void ShowMessage(const std::string& message)
+{
+	Log(RETRO_LOG_WARN, message);
+	retro_message frontendMessage = {message.c_str(), MessageFrameCount};
+	environment(RETRO_ENVIRONMENT_SET_MESSAGE, &frontendMessage);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+static std::string GetDebuggerDirectory()
+{
+	for (unsigned int command : {RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY})
+	{
+		const char* directory = nullptr;
+		if (environment(command, &directory) && (directory != nullptr) && (directory[0] != '\0'))
+		{
+			return std::string(directory) + "/" + DebuggerDirectory;
+		}
+	}
+	return "";
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 static void DescribeOptions()
 {
 	static retro_core_option_v2_definition definitions[] =
@@ -105,6 +142,14 @@ static void DescribeOptions()
 			{{"auto", "Automatic"}, {"U", "North America"}, {"E", "Europe"}, {"J", "Japan"}, {"JPAL", "Japan, 50 Hz (never sold)"}, {nullptr, nullptr}}, "auto"},
 		{BordersOption, "Show Borders", nullptr, "Show the area around the picture, which televisions partly hide.", nullptr, nullptr,
 			{{DisabledValue, nullptr}, {EnabledValue, nullptr}, {nullptr, nullptr}}, DisabledValue},
+		{DebuggerOption, "Debugger", nullptr, "Show menus and windows for debugging the game. Use the mouse, and Game Focus for the keyboard. This needs OpenGL. Close the game and load it again after changing this.", nullptr, nullptr,
+			{{DisabledValue, nullptr}, {EnabledValue, nullptr}, {nullptr, nullptr}}, DisabledValue},
+		{DebuggerSizeOption, "Debugger Resolution", nullptr, "The size of the picture with the debugger. Automatic uses the size of the window, which makes text sharpest.", nullptr, nullptr,
+			{{AutomaticValue, "Automatic"}, {"1280x720", nullptr}, {"1920x1080", nullptr}, {"2560x1440", nullptr}, {"3840x2160", nullptr}, {nullptr, nullptr}}, AutomaticValue},
+		{DebuggerScaleOption, "Debugger Scale", nullptr, "The size of the text and buttons in the debugger. Automatic uses the scale of the system.", nullptr, nullptr,
+			{{AutomaticValue, "Automatic"}, {"100%", nullptr}, {"125%", nullptr}, {"150%", nullptr}, {"175%", nullptr}, {"200%", nullptr}, {"250%", nullptr}, {"300%", nullptr}, {nullptr, nullptr}}, AutomaticValue},
+		{DebuggerCursorOption, "Debugger Mouse Cursor", nullptr, "Automatic shows the debugger's own cursor in full screen and with Game Focus, when the normal one is hidden. Change this if you see two cursors, or none.", nullptr, nullptr,
+			{{AutomaticValue, "Automatic"}, {ShownValue, nullptr}, {HiddenValue, nullptr}, {nullptr, nullptr}}, AutomaticValue},
 		{}
 	};
 	unsigned int version = 0;
@@ -116,7 +161,9 @@ static void DescribeOptions()
 	}
 
 	// Older frontends use the first value as the default
-	static const retro_variable variables[] = {{RegionOption, "Region; auto|U|E|J|JPAL"}, {BordersOption, "Show Borders; disabled|enabled"}, {}};
+	static const retro_variable variables[] = {{RegionOption, "Region; auto|U|E|J|JPAL"}, {BordersOption, "Show Borders; disabled|enabled"},
+		{DebuggerOption, "Debugger; disabled|enabled"}, {DebuggerSizeOption, "Debugger Resolution; auto|1280x720|1920x1080|2560x1440|3840x2160"},
+		{DebuggerScaleOption, "Debugger Scale; auto|100%|125%|150%|175%|200%|250%|300%"}, {DebuggerCursorOption, "Debugger Mouse Cursor; auto|shown|hidden"}, {}};
 	environment(RETRO_ENVIRONMENT_SET_VARIABLES, (void*)variables);
 }
 
@@ -163,8 +210,17 @@ public:
 	MemoryCopy& GetRAM() { return _ram; }
 	MemoryCopy& GetBackupRAM() { return _backupRAM; }
 
+	// Only used by the debugger. The frontend calls the first two when it has created its OpenGL context, and before it deletes it.
+	void StartContext();
+	void StopContext();
+	void AddKey(bool down, unsigned int key, uint32_t character, uint16_t modifiers);
+
 private:
+	bool RequestOpenGL();
+	void StartDebugger();
 	void ApplyOptions();
+	void ApplyDebuggerOptions();
+	void SendDebuggerPicture();
 	void SendButtons();
 	void SendPicture();
 	void SendSound();
@@ -176,6 +232,9 @@ private:
 	AudioMixer _audioMixer;
 	std::unique_ptr<EmulatorHost> _host;
 	Picture _picture;
+	bool _useDebugger = false;
+	retro_hw_render_callback _openGL = {};
+	std::unique_ptr<CoreDebugger> _debugger;
 	MemoryCopy _ram;
 	MemoryCopy _backupRAM;
 	std::vector<uint32_t> _pixels;
@@ -197,11 +256,23 @@ Game::Game()
 	_previousOutputState = std::wcout.rdstate();
 	std::wcout.setstate(std::ios_base::failbit);
 
+	_useDebugger = (GetOption(DebuggerOption) == EnabledValue);
+	if (_useDebugger && !RequestOpenGL())
+	{
+		ShowMessage("The debugger needs OpenGL 3.2, and the frontend doesn't support it");
+		_useDebugger = false;
+	}
+
 	EmulatorHost::Configuration configuration;
 	configuration.findPlugin = FindBuiltInPlugin;
 	configuration.moduleDirectory = ModuleDirectory;
 	configuration.enableBackupRAMFiles = false; // The frontend does this
 	configuration.enableThrottling = false;
+	configuration.runInFrames = true;
+	if (_useDebugger)
+	{
+		configuration.captureDirectory = CoreDebugger::GetFilesDirectory(GetDebuggerDirectory());
+	}
 	configuration.createAudioOutput = [this](unsigned int channelCount, unsigned int) { return _audioMixer.CreateOutput(channelCount); };
 	_host.reset(new EmulatorHost(configuration));
 	for (size_t i = 0; i < BuiltInModuleCount; ++i)
@@ -214,6 +285,11 @@ Game::Game()
 //----------------------------------------------------------------------------------------------------------------------
 Game::~Game()
 {
+	if (_debugger != nullptr)
+	{
+		_debugger->SaveBreakpoints();
+		_debugger.reset();
+	}
 	_host.reset();
 	std::wcout.clear(_previousOutputState);
 }
@@ -250,7 +326,96 @@ bool Game::Load(const retro_game_info& info)
 	}
 	_ram.SetMemory(FindMemory(L"RAM"));
 	_backupRAM.SetMemory(FindMemory(L"SRAM"));
+	if (_useDebugger)
+	{
+		StartDebugger();
+	}
+	_host->Run();
 	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Debugger functions
+//----------------------------------------------------------------------------------------------------------------------
+static void ContextStarted();
+static void ContextStopping();
+static void RETRO_CALLCONV KeyChanged(bool down, unsigned int key, uint32_t character, uint16_t modifiers);
+
+//----------------------------------------------------------------------------------------------------------------------
+bool Game::RequestOpenGL()
+{
+	_openGL = {};
+	_openGL.context_type = RETRO_HW_CONTEXT_OPENGL_CORE;
+	_openGL.version_major = 3;
+	_openGL.version_minor = 2;
+	_openGL.context_reset = ContextStarted;
+	_openGL.context_destroy = ContextStopping;
+	_openGL.bottom_left_origin = true;
+	return environment(RETRO_ENVIRONMENT_SET_HW_RENDER, &_openGL);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Game::StartDebugger()
+{
+	_debugger.reset(new CoreDebugger(*_host, _picture, GetDebuggerDirectory()));
+	ApplyDebuggerOptions();
+	_debugger->LoadBreakpoints();
+	retro_keyboard_callback keyboard = {KeyChanged};
+	environment(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &keyboard);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Game::StartContext()
+{
+	if ((_debugger != nullptr) && !_debugger->StartContext(_openGL))
+	{
+		ShowMessage("The debugger could not use OpenGL");
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Game::StopContext()
+{
+	if (_debugger != nullptr)
+	{
+		_debugger->StopContext();
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Game::AddKey(bool down, unsigned int key, uint32_t character, uint16_t modifiers)
+{
+	if (_debugger != nullptr)
+	{
+		_debugger->AddKey(down, key, character, modifiers);
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+static void ContextStarted()
+{
+	if (game != nullptr)
+	{
+		game->StartContext();
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+static void ContextStopping()
+{
+	if (game != nullptr)
+	{
+		game->StopContext();
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+static void RETRO_CALLCONV KeyChanged(bool down, unsigned int key, uint32_t character, uint16_t modifiers)
+{
+	if (game != nullptr)
+	{
+		game->AddKey(down, key, character, modifiers);
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -261,6 +426,29 @@ void Game::ApplyOptions()
 	region = _host->GetActiveRegion();
 	_pal = (region == "E") || (region == "JPAL");
 	_showBorders = (GetOption(BordersOption) == EnabledValue);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Game::ApplyDebuggerOptions()
+{
+	// Anything which isn't a number is automatic
+	CoreDebugger::Options options;
+	if (sscanf(GetOption(DebuggerSizeOption).c_str(), "%dx%d", &options.width, &options.height) != 2)
+	{
+		options.width = 0;
+		options.height = 0;
+	}
+	int percentage = 0;
+	if (sscanf(GetOption(DebuggerScaleOption).c_str(), "%d", &percentage) == 1)
+	{
+		options.scale = (float)percentage / 100.0f;
+	}
+	std::string cursor = GetOption(DebuggerCursorOption);
+	if (cursor != AutomaticValue)
+	{
+		options.cursor = (cursor == HiddenValue)? CoreDebugger::Cursor::Hidden: CoreDebugger::Cursor::Shown;
+	}
+	_debugger->SetOptions(options);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -287,6 +475,10 @@ void Game::Run()
 	{
 		bool previousPAL = _pal;
 		ApplyOptions();
+		if (_debugger != nullptr)
+		{
+			ApplyDebuggerOptions();
+		}
 		if (_pal != previousPAL)
 		{
 			retro_system_av_info info;
@@ -298,10 +490,24 @@ void Game::Run()
 	SendButtons();
 	_ram.WriteChanges();
 	_backupRAM.WriteChanges();
-	_host->RunFrame();
+
+	// Only the debugger can pause. Anything else which stops the console, like an exception, shouldn't leave the game stuck.
+	if (_host->IsRunning() || (_debugger == nullptr))
+	{
+		_host->RunFrame();
+	}
+
+	// The debugger can change the memory too
+	if (_debugger != nullptr)
+	{
+		SendDebuggerPicture();
+	}
+	else
+	{
+		SendPicture();
+	}
 	_ram.Read();
 	_backupRAM.Read();
-	SendPicture();
 	SendSound();
 }
 
@@ -321,11 +527,17 @@ bool Game::SetControllerType(unsigned int port, EmulatorHost::ControllerType typ
 void Game::SendButtons()
 {
 	pollInput();
+	bool available = true;
+	if (_debugger != nullptr)
+	{
+		_debugger->UpdateInput(getInputState);
+		available = !_debugger->UsesKeyboard();
+	}
 	for (unsigned int port = 0; port < EmulatorHost::ControllerPortCount; ++port)
 	{
 		for (const ButtonMapping& mapping : ButtonMappings)
 		{
-			_host->SetButtonState(port, mapping.button, getInputState(port, RETRO_DEVICE_JOYPAD, 0, mapping.libretroButton) != 0);
+			_host->SetButtonState(port, mapping.button, available && (getInputState(port, RETRO_DEVICE_JOYPAD, 0, mapping.libretroButton) != 0));
 		}
 	}
 }
@@ -369,6 +581,26 @@ void Game::SendPicture()
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+void Game::SendDebuggerPicture()
+{
+	bool changed;
+	_picture.Update(_host->GetVDP(), false, _showBorders, _pal, changed);
+	if (!_debugger->IsReady())
+	{
+		// Repeat the last picture
+		sendVideo(nullptr, _debugger->GetWidth(), _debugger->GetHeight(), 0);
+		return;
+	}
+	if (_debugger->UpdateSize())
+	{
+		retro_game_geometry geometry = GetGeometry();
+		environment(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
+	}
+	_debugger->Draw(changed);
+	sendVideo(RETRO_HW_FRAME_BUFFER_VALID, _debugger->GetWidth(), _debugger->GetHeight(), 0);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 void Game::SendSound()
 {
 	// There isn't a whole number of samples in each frame
@@ -399,6 +631,15 @@ double Game::GetFramesPerSecond() const
 retro_game_geometry Game::GetGeometry() const
 {
 	retro_game_geometry geometry = {};
+	if (_debugger != nullptr)
+	{
+		geometry.base_width = _debugger->GetWidth();
+		geometry.base_height = _debugger->GetHeight();
+		geometry.max_width = CoreDebugger::MaximumSize;
+		geometry.max_height = CoreDebugger::MaximumSize;
+		geometry.aspect_ratio = (float)geometry.base_width / (float)geometry.base_height;
+		return geometry;
+	}
 	geometry.base_width = (_sentWidth > 0)? (unsigned int)_sentWidth: 320;
 	geometry.base_height = (_sentHeight > 0)? (unsigned int)_sentHeight: 224;
 	geometry.max_width = MaximumPictureWidth;
