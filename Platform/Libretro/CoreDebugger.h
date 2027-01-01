@@ -5,7 +5,6 @@
 #include "libretro.h"
 #include "FileWindow.h"
 #include "FrontendWindow.h"
-#include "GameFocus.h"
 #include "OpenGLRenderer.h"
 #include "../Common/EmulatorHost.h"
 #include "../Common/Picture.h"
@@ -19,18 +18,12 @@
 class CoreDebugger :private IDebuggerPlatform
 {
 public:
-	enum class Cursor
-	{
-		Automatic, // Only while the frontend hides the normal one
-		Shown,
-		Hidden
-	};
 	struct Options
 	{
 		int width = 0; // 0 for the same size as the window
 		int height = 0;
 		float scale = 0; // 0 for the same scale as the system
-		Cursor cursor = Cursor::Automatic;
+		bool showCursor = true;
 	};
 
 	// The largest picture, which the frontend has to know from the start
@@ -84,7 +77,6 @@ private:
 
 private:
 	void UpdateScale();
-	void UpdateCursor();
 	void HandleKeyDown(ImGuiKeyChord keyChord);
 	void RunOneFrame();
 	void DrawMenus();
@@ -98,7 +90,6 @@ private:
 	const Picture& _picture;
 	Options _options;
 	FrontendWindow _window;
-	GameFocus _gameFocus;
 	int _width;
 	int _height;
 	float _scale = 1.0f;
@@ -111,6 +102,7 @@ private:
 	FileWindow _fileWindow;
 	std::unique_ptr<Debugger> _debugger;
 	std::vector<KeyEvent> _keyEvents;
+	bool _keyHeld = false;
 	std::vector<std::string> _errors;
 	std::chrono::steady_clock::time_point _lastDrawTime;
 

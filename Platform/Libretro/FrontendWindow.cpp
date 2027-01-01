@@ -10,9 +10,6 @@ static const int EGLDraw = 0x3059;
 static const int GLXWidth = 0x801D;
 static const int GLXHeight = 0x801E;
 
-// A window manager can take a moment to make a new window full screen
-static const unsigned int StartFrameCount = 60;
-
 // The size of a monitor can be rounded when it has a scale
 static const int SizeTolerance = 2;
 
@@ -37,7 +34,6 @@ void FrontendWindow::StartContext()
 	bool useGLX = GetFunction(library, "glXGetCurrentContext", _functions.getGLXContext) && GetFunction(library, "glXGetCurrentDisplay", _functions.getGLXDisplay)
 		&& GetFunction(library, "glXGetCurrentDrawable", _functions.getGLXDrawable) && GetFunction(library, "glXQueryDrawable", _functions.queryGLXDrawable) && (_functions.getGLXContext() != nullptr);
 	_library = useEGL? Library::EGL: (useGLX? Library::GLX: Library::None);
-	_startFramesLeft = StartFrameCount;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -46,7 +42,6 @@ void FrontendWindow::StopContext()
 	_library = Library::None;
 	_width = 0;
 	_height = 0;
-	_fullScreen = false;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -60,13 +55,6 @@ void FrontendWindow::Update()
 		// This is also how a window finds out that it moved to another monitor, or that the scale changed
 		_monitors = FindMonitors((_library == Library::GLX)? _functions.getGLXDisplay(): nullptr);
 	}
-	bool covered = (FindCoveredMonitor() != nullptr);
-	if (_startFramesLeft > 0)
-	{
-		--_startFramesLeft;
-		_fullScreen = covered;
-	}
-	_fullScreen &= covered;
 }
 
 //----------------------------------------------------------------------------------------------------------------------

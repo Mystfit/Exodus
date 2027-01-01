@@ -148,8 +148,8 @@ static void DescribeOptions()
 			{{AutomaticValue, "Automatic"}, {"1280x720", nullptr}, {"1920x1080", nullptr}, {"2560x1440", nullptr}, {"3840x2160", nullptr}, {nullptr, nullptr}}, AutomaticValue},
 		{DebuggerScaleOption, "Debugger Scale", nullptr, "The size of the text and buttons in the debugger. Automatic uses the scale of the system.", nullptr, nullptr,
 			{{AutomaticValue, "Automatic"}, {"100%", nullptr}, {"125%", nullptr}, {"150%", nullptr}, {"175%", nullptr}, {"200%", nullptr}, {"250%", nullptr}, {"300%", nullptr}, {nullptr, nullptr}}, AutomaticValue},
-		{DebuggerCursorOption, "Debugger Mouse Cursor", nullptr, "Automatic shows the debugger's own cursor in full screen and with Game Focus, when the normal one is hidden. Change this if you see two cursors, or none.", nullptr, nullptr,
-			{{AutomaticValue, "Automatic"}, {ShownValue, nullptr}, {HiddenValue, nullptr}, {nullptr, nullptr}}, AutomaticValue},
+		{DebuggerCursorOption, "Debugger Mouse Cursor", nullptr, "Show the debugger's own cursor. RetroArch hides the normal one in full screen and with Game Focus. Hide this one if you see two.", nullptr, nullptr,
+			{{ShownValue, nullptr}, {HiddenValue, nullptr}, {nullptr, nullptr}}, ShownValue},
 		{}
 	};
 	unsigned int version = 0;
@@ -163,7 +163,7 @@ static void DescribeOptions()
 	// Older frontends use the first value as the default
 	static const retro_variable variables[] = {{RegionOption, "Region; auto|U|E|J|JPAL"}, {BordersOption, "Show Borders; disabled|enabled"},
 		{DebuggerOption, "Debugger; disabled|enabled"}, {DebuggerSizeOption, "Debugger Resolution; auto|1280x720|1920x1080|2560x1440|3840x2160"},
-		{DebuggerScaleOption, "Debugger Scale; auto|100%|125%|150%|175%|200%|250%|300%"}, {DebuggerCursorOption, "Debugger Mouse Cursor; auto|shown|hidden"}, {}};
+		{DebuggerScaleOption, "Debugger Scale; auto|100%|125%|150%|175%|200%|250%|300%"}, {DebuggerCursorOption, "Debugger Mouse Cursor; shown|hidden"}, {}};
 	environment(RETRO_ENVIRONMENT_SET_VARIABLES, (void*)variables);
 }
 
@@ -443,11 +443,7 @@ void Game::ApplyDebuggerOptions()
 	{
 		options.scale = (float)percentage / 100.0f;
 	}
-	std::string cursor = GetOption(DebuggerCursorOption);
-	if (cursor != AutomaticValue)
-	{
-		options.cursor = (cursor == HiddenValue)? CoreDebugger::Cursor::Hidden: CoreDebugger::Cursor::Shown;
-	}
+	options.showCursor = (GetOption(DebuggerCursorOption) != HiddenValue);
 	_debugger->SetOptions(options);
 }
 

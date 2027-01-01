@@ -492,7 +492,7 @@ static void SetOption(const char* name, const char* value)
 
 static void TestWindow(Core& core)
 {
-	// There's nothing to say that the cursor is hidden without a window, so there always is one
+	// The debugger always draws a cursor, unless the option hides it
 	core.Run(2);
 	CHECK((frontend.width == Width) && (frontend.height == Height) && IsCursorVisible(core));
 	unsigned int menuHeight = GetMenuHeight();
@@ -504,7 +504,7 @@ static void TestWindow(Core& core)
 		SetWindowSize(size.first, size.second);
 		core.Run(2);
 		CHECK(((int)frontend.width == size.first) && ((int)frontend.height == size.second));
-		CHECK((GetMenuHeight() == menuHeight) && !IsCursorVisible(core));
+		CHECK((GetMenuHeight() == menuHeight) && IsCursorVisible(core));
 	}
 	SavePicture("7-window");
 
@@ -521,58 +521,10 @@ static void TestWindow(Core& core)
 	CHECK((frontend.width == 1920) && (frontend.height == 1080));
 	SetOption("exodus_debugger_resolution", "auto");
 	core.Run(2);
-	SetOption("exodus_debugger_cursor", "shown");
-	CHECK(IsCursorVisible(core));
 	SetOption("exodus_debugger_cursor", "hidden");
 	CHECK(!IsCursorVisible(core));
-	SetOption("exodus_debugger_cursor", "auto");
-	CHECK(!IsCursorVisible(core));
-}
-
-// With Game Focus, the frontend sends every key. Otherwise, it only sends the ones it doesn't use.
-static void ChangeKey(Core& core, unsigned int key, bool down, bool sent)
-{
-	extraInput[{RETRO_DEVICE_KEYBOARD, key}] = down? 1: 0;
-	if (sent)
-	{
-		keyboard.callback(down, key, 0, 0);
-	}
-	core.Run(5);
-}
-
-static void TestGameFocus(Core& core)
-{
-	auto press = [&](unsigned int key, bool downSent, bool upSent) { ChangeKey(core, key, true, downSent); ChangeKey(core, key, false, upSent); };
-	for (unsigned int i = 0; i < 3; ++i)
-	{
-		// The frontend turns it on after the key is pressed, and off in the same way
-		press(RETROK_SCROLLOCK, false, true);
-		CHECK(IsCursorVisible(core));
-		press(RETROK_F7, true, true);
-		CHECK(IsCursorVisible(core));
-		press(RETROK_SCROLLOCK, true, false);
-		CHECK(!IsCursorVisible(core));
-		press(RETROK_F7, false, false);
-		press(RETROK_x, true, true);
-		CHECK(!IsCursorVisible(core));
-	}
-
-	// Another window can get the release of a key
-	press(RETROK_SCROLLOCK, false, true);
-	press(RETROK_LALT, true, false);
+	SetOption("exodus_debugger_cursor", "shown");
 	CHECK(IsCursorVisible(core));
-	press(RETROK_SCROLLOCK, true, false);
-	CHECK(!IsCursorVisible(core));
-
-	// This works with any key, and when it's very short
-	extraInput[{RETRO_DEVICE_KEYBOARD, RETROK_F7}] = 1;
-	core.run();
-	extraInput[{RETRO_DEVICE_KEYBOARD, RETROK_F7}] = 0;
-	keyboard.callback(false, RETROK_F7, 0, 0);
-	core.Run(5);
-	CHECK(IsCursorVisible(core));
-	press(RETROK_F7, true, false);
-	CHECK(!IsCursorVisible(core));
 	SetWindowSize(0, 0);
 	core.Run(2);
 	CHECK((frontend.width == Width) && IsCursorVisible(core));
@@ -613,7 +565,6 @@ int main(int argc, char** argv)
 		TestContext(core);
 		TestFileWindow(core);
 		TestWindow(core);
-		TestGameFocus(core);
 
 		// The frontend can close the game before its context
 		core.unloadGame();

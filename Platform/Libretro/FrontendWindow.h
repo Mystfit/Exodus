@@ -31,10 +31,6 @@ public:
 	// scales, this is only right for the first one, or when the window covers one.
 	float GetScale() const;
 
-	// True if the frontend itself went to full screen. A window manager can also make the window this large later, but the frontend then
-	// doesn't know that it's full screen.
-	bool IsFullScreen() const { return _fullScreen; }
-
 private:
 	enum class Library
 	{
@@ -64,8 +60,6 @@ private:
 	std::vector<Monitor> _monitors;
 	int _width = 0;
 	int _height = 0;
-	bool _fullScreen = false;
-	unsigned int _startFramesLeft = 0;
 };
 
 #endif

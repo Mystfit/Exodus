@@ -126,7 +126,7 @@ bool CoreDebugger::UpdateSize()
 	_height = height;
 	ImGui::GetIO().DisplaySize = ImVec2((float)width, (float)height);
 	UpdateScale();
-	UpdateCursor();
+	ImGui::GetIO().MouseDrawCursor = _options.showCursor;
 	return changed;
 }
 
@@ -151,15 +151,6 @@ void CoreDebugger::UpdateScale()
 		style.FontScaleDpi = scale;
 		ImGui::GetStyle() = style;
 	}
-}
-
-//----------------------------------------------------------------------------------------------------------------------
-// Two cursors are confusing, but without any the mouse can't be used. So draw one if there's no way to know.
-void CoreDebugger::UpdateCursor()
-{
-	bool windowKnown = (_window.GetWidth() > 0);
-	bool hiddenByFrontend = !windowKnown || _window.IsFullScreen() || _gameFocus.IsOn();
-	ImGui::GetIO().MouseDrawCursor = (_options.cursor == Cursor::Shown) || ((_options.cursor == Cursor::Automatic) && hiddenByFrontend);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -248,14 +239,13 @@ static ImGuiKey GetKey(unsigned int key)
 //----------------------------------------------------------------------------------------------------------------------
 void CoreDebugger::AddKey(bool down, unsigned int key, uint32_t character, uint16_t modifiers)
 {
-	_gameFocus.AddKey(down, key);
 	_keyEvents.push_back({down, key, character, modifiers});
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 bool CoreDebugger::UsesKeyboard() const
 {
-	return _gameFocus.IsKeyHeld() && (ImGui::GetIO().WantTextInput || _debugger->UsesKeyboard());
+	return _keyHeld && (ImGui::GetIO().WantTextInput || _debugger->UsesKeyboard());
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -276,8 +266,12 @@ void CoreDebugger::UpdateInput(retro_input_state_t getInputState)
 		io.AddMouseWheelEvent(wheelX, wheelY);
 	}
 
-	// Keyboard. Ask which keys are held, as the event for releasing one could be missing.
-	_gameFocus.Update(getInputState);
+	// Keyboard. Ask if a key is held instead of using the events, as the frontend doesn't send all of them.
+	_keyHeld = false;
+	for (unsigned int key = RETROK_FIRST + 1; key < RETROK_LAST; ++key)
+	{
+		_keyHeld |= (getInputState(0, RETRO_DEVICE_KEYBOARD, 0, key) != 0);
+	}
 	std::vector<KeyEvent> keyEvents;
 	keyEvents.swap(_keyEvents);
 	for (const KeyEvent& event : keyEvents)
@@ -387,7 +381,7 @@ void CoreDebugger::DrawMenus()
 			_host.SoftReset();
 		}
 		ImGui::Separator();
-		ImGui::TextDisabled("The keys only work here while RetroArch's Game Focus is on");
+		ImGui::TextDisabled("Keyboard shortcuts only active during game focus mode");
 		ImGui::EndMenu();
 	}
 	_debugger->DrawMenu();

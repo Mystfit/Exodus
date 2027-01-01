@@ -125,8 +125,8 @@ isn't enough. This needs OpenGL 3.2. If the frontend doesn't have it, the core s
 - While you type in a debugger window, the game doesn't get those keys as controller buttons.
 - The debugger fills the window, and its text has the same scale as the system. If either is wrong, change **Debugger Resolution** or **Debugger
   Scale** in Core Options. RetroArch's aspect ratio has to be "Core Provided", or it stretches the picture or leaves space around it.
-- RetroArch hides the normal mouse cursor in full screen and with Game Focus, so the debugger then draws its own. If you see two cursors, or none,
-  change **Debugger Mouse Cursor**. RetroArch's own key for capturing the mouse can cause that.
+- The debugger draws its own mouse cursor, because RetroArch hides the normal one in full screen and with Game Focus. In a window without Game
+  Focus you'll see both. Set **Debugger Mouse Cursor** to hidden if you mostly use it that way.
 - The console can be paused from RetroArch or from the debugger. Use the debugger's, as the windows can't be used while RetroArch is paused.
 - The windows, breakpoints and files you save are in `Exodus Debugger`, in RetroArch's folder for saved games. To choose a file somewhere else, type
   its full path.
@@ -163,7 +163,7 @@ When running freely it usually stops a few frames late. It doesn't save backup R
 | `../Common/Picture`, `../Common/Settings` | Copy the picture from the VDP, and keep settings in a file |
 | `../Debugger` | The debugger windows. `Debugger` manages them, and they're in the files ending in `Window` or `Windows`. They don't use SDL: what they need from the program is in `IDebuggerPlatform`. |
 | `../SDL` | The application: window, sound, input and menus |
-| `../Libretro` | The libretro core. `Core` has the functions a frontend calls. `CoreDebugger` shows the debugger, using `OpenGLRenderer` to draw it and `FileWindow` to choose files. `FrontendWindow` and `Monitors` find the size and scale of the window, and `GameFocus` works out who has the keyboard. |
+| `../Libretro` | The libretro core. `Core` has the functions a frontend calls. `CoreDebugger` shows the debugger, using `OpenGLRenderer` to draw it and `FileWindow` to choose files. `FrontendWindow` and `Monitors` find the size and scale of the window. |
 | `Headless/Main.cpp` | The program without a window |
 | `Tests/HostTest.cpp` | Checks controllers, regions, resets, states, backup RAM, ZIP files and the boot ROM, using ROMs which it generates |
 | `Tests/DebuggerTest.cpp` | Checks stepping, breakpoints, watchpoints, debugger states and the trace. With `--frames`, it runs one frame at a time, as the libretro core does. |

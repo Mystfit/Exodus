@@ -307,8 +307,9 @@ its own keys.
 - [x] The option for the debugger is only read when a game is loaded, because RetroArch has to create the context then.
 - [x] The picture is always the same size as the window, and the text follows the scale of the system. Libretro gives neither. The size comes from
       EGL or GLX, and the scale from Wayland or X11. Other systems use 1280x720 and a scale of 1, unless the user changes the options.
-- [x] Only one mouse cursor is visible. Libretro doesn't say when the frontend hides the normal one, so `FrontendWindow` checks if the window
-      started in full screen, and `GameFocus` checks if the frontend sends keys which it normally keeps.
+- [x] The debugger draws its own mouse cursor, unless an option hides it. Libretro doesn't say when the frontend hides the normal one. Working it
+      out from the size of the window and the keys which arrive was fragile, so the core doesn't guess. In a window without Game Focus, both
+      cursors are visible by default.
 - [ ] Windows keep their size in pixels when the scale changes, so a layout from another scale can look cramped. The application does this too.
 - [ ] With several monitors which have different scales, a window which doesn't cover one uses the scale of the first.
 - [ ] Use it in RetroArch with a real game, mouse and screen, and with a frontend or computer which doesn't have OpenGL.
@@ -317,7 +318,7 @@ its own keys.
 changes memory, saves a file, and replaces the context with and without a warning. `exodus-debugger-test --frames` runs every check of the
 application's debugger one frame at a time. Both passed 15 times in a row, and with the address sanitizer and ImGui's own checks. RetroArch 1.22.2, in a
 hidden session, showed the windows, stepped, and changed to full screen and back. In a hidden Hyprland session with a scale of 1.33, using Wayland and
-X11, it filled the window and showed one cursor in a window, with Game Focus, and in both RetroArch's and Hyprland's full screen. With the option off, the pictures are the same as before, and the
+X11, it filled the window in a window, with Game Focus, and in both RetroArch's and Hyprland's full screen. With the option off, the pictures are the same as before, and the
 core doesn't ask for OpenGL. Three open windows add 0.8ms to each frame, compared with 18ms for the prototype, which didn't use the graphics card.
 
 ## Stage 6: save states in memory
