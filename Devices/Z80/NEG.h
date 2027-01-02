@@ -31,7 +31,7 @@ public:
 
 		// NEG		11101101 01000100
 		_target.SetMode(EffectiveAddress::Mode::A);
-		AddExecuteCycleCount(4);
+		AddMachineCycles({4});
 
 		AddInstructionSize(GetIndexOffsetSize(_target.UsesIndexOffset()));
 		AddInstructionSize(_target.ExtensionSize());

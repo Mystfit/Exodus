@@ -53,7 +53,7 @@ public:
 			_target.SetMode(EffectiveAddress::Mode::A);
 			break;
 		}
-		AddExecuteCycleCount(5);
+		AddMachineCycles({5});
 
 		AddInstructionSize(_source.ExtensionSize());
 		AddInstructionSize(_target.ExtensionSize());

@@ -38,7 +38,7 @@ public:
 			// EX AF,AF'		00001000
 			_source.SetMode(EffectiveAddress::Mode::AF);
 			_target.SetMode(EffectiveAddress::Mode::AF2);
-			AddExecuteCycleCount(4);
+			AddMachineCycles({4});
 		}
 		else if (data.GetBit(3))
 		{
@@ -49,7 +49,7 @@ public:
 			// is LD8.
 			_target.SetIndexState(EffectiveAddress::IndexState::None, 0);
 			_target.SetMode(EffectiveAddress::Mode::HL);
-			AddExecuteCycleCount(4);
+			AddMachineCycles({4});
 		}
 		else
 		{
@@ -58,7 +58,7 @@ public:
 			// EX (SP),IY		11111101 11100011
 			_source.SetMode(EffectiveAddress::Mode::SPIndirect);
 			_target.SetMode(EffectiveAddress::Mode::HL);
-			AddExecuteCycleCount(19);
+			AddMachineCycles({4, 3, 4, 3, 5});
 		}
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset() || _target.UsesIndexOffset()));

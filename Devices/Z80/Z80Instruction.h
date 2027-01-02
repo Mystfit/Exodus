@@ -49,7 +49,7 @@ public:
 	// Execute time functions
 	inline ExecuteTime GetExecuteCycleCount() const;
 	inline ExecuteTime GetExecuteCycleCount(double additionalTime) const;
-	inline void AddExecuteCycleCount(const ExecuteTime& executeCycleCount);
+	inline void AddMachineCycles(std::initializer_list<unsigned int> machineCycleLengths);
 
 	// Instruction info functions
 	inline const Z80Byte& GetInstructionRegister() const;

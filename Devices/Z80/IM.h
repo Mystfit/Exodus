@@ -46,7 +46,7 @@ public:
 			_newInterruptMode = 2;
 			break;
 		}
-		AddExecuteCycleCount(4);
+		AddMachineCycles({4});
 	}
 
 	virtual ExecuteTime Z80Execute(Z80* cpu, const Z80Word& location) const

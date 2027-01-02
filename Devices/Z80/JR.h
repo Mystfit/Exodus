@@ -47,7 +47,7 @@ public:
 			_conditionCode = (ConditionCode)data.GetDataSegment(3, 2);
 		}
 		_source.BuildImmediateData(BITCOUNT_BYTE, location + GetInstructionSize(), cpu, transparent);
-		AddExecuteCycleCount(7);
+		AddMachineCycles({4, 3});
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset()));
 		AddInstructionSize(_source.ExtensionSize());
@@ -67,7 +67,7 @@ public:
 			additionalTime += _source.Read(cpu, location, offset);
 			newPC = location + GetInstructionSize();
 			newPC += Z80Word(offset.SignExtend(BITCOUNT_WORD));
-			additionalCycles.cycles = 5;
+			additionalCycles.AddMachineCycles({5});
 		}
 		else
 		{

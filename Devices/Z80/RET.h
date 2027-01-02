@@ -43,12 +43,13 @@ public:
 		if (data.GetBit(0))
 		{
 			// RET		// 11001001
+			AddMachineCycles({4});
 		}
 		else
 		{
 			// RET cc		// 11ccc000
 			_conditionCode = (ConditionCode)data.GetDataSegment(3, 3);
-			AddExecuteCycleCount(1);
+			AddMachineCycles({5});
 		}
 		_target.SetMode(EffectiveAddress::Mode::SPPostInc);
 
@@ -69,13 +70,12 @@ public:
 			additionalTime += _target.Read(cpu, location + GetInstructionSize(), oldPC);
 			cpu->PopCallStack(oldPC.GetData());
 			cpu->SetPC(oldPC);
-			additionalCycles.cycles = 10;
+			additionalCycles.AddMachineCycles({3, 3});
 		}
 		else
 		{
 			// If the condition is false, continue execution at the next instruction.
 			cpu->SetPC(location + GetInstructionSize());
-			additionalCycles.cycles = 4;
 		}
 
 		// Return the execution time

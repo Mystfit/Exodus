@@ -31,7 +31,7 @@ public:
 		_target.SetMode(EffectiveAddress::Mode::A);
 		AddInstructionSize(GetIndexOffsetSize(_target.UsesIndexOffset()));
 		AddInstructionSize(_target.ExtensionSize());
-		AddExecuteCycleCount(4);
+		AddMachineCycles({4});
 	}
 
 	virtual ExecuteTime Z80Execute(Z80* cpu, const Z80Word& location) const

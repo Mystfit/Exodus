@@ -33,7 +33,7 @@ public:
 		// LDDR		11101101 10111000
 		_source.SetMode(EffectiveAddress::Mode::HLPostDec);
 		_target.SetMode(EffectiveAddress::Mode::DEPostDec);
-		AddExecuteCycleCount(12);
+		AddMachineCycles({4, 3, 5});
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset() || _target.UsesIndexOffset()));
 		AddInstructionSize(_source.ExtensionSize());
@@ -69,7 +69,7 @@ public:
 		}
 		else
 		{
-			additionalCycles.cycles = 5;
+			additionalCycles.AddMachineCycles({5});
 		}
 		return GetExecuteCycleCount(additionalTime) + additionalCycles;
 	}

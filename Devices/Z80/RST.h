@@ -32,7 +32,7 @@ public:
 		// RST p		11ttt111
 		_target.SetMode(EffectiveAddress::Mode::SPPreDec);
 		_source.BuildImmediateData(Z80Word(data.GetDataSegment(3, 3) << 3));
-		AddExecuteCycleCount(11);
+		AddMachineCycles({5, 3, 3});
 
 		AddInstructionSize(GetIndexOffsetSize(_target.UsesIndexOffset()));
 		AddInstructionSize(_target.ExtensionSize());

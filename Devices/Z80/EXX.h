@@ -35,7 +35,7 @@ public:
 		_targetBC.SetMode(EffectiveAddress::Mode::BC2);
 		_targetDE.SetMode(EffectiveAddress::Mode::DE2);
 		_targetHL.SetMode(EffectiveAddress::Mode::HL2);
-		AddExecuteCycleCount(4);
+		AddMachineCycles({4});
 	}
 
 	virtual ExecuteTime Z80Execute(Z80* cpu, const Z80Word& location) const

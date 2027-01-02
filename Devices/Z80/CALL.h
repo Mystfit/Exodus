@@ -69,14 +69,14 @@ public:
 			additionalTime += _source.Read(cpu, location + GetInstructionSize(), newPC);
 			cpu->PushCallStack(cpu->GetPC().GetData(), newPC.GetData(), (location + GetInstructionSize()).GetData(), L"CALL");
 			cpu->SetPC(newPC);
-			additionalCycles.cycles = 17;
+			additionalCycles.AddMachineCycles({4, 3, 4, 3, 3});
 		}
 		else
 		{
 			// If the condition is false, skip the call, and continue execution at the
 			// next instruction.
 			cpu->SetPC(location + GetInstructionSize());
-			additionalCycles.cycles = 10;
+			additionalCycles.AddMachineCycles({4, 3, 3});
 		}
 
 		// Return the execution time

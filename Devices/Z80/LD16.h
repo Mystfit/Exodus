@@ -41,7 +41,7 @@ public:
 			// LD SP,IY		11111101 11111001
 			_source.SetMode(EffectiveAddress::Mode::HL);
 			_target.SetMode(EffectiveAddress::Mode::SP);
-			AddExecuteCycleCount(6);
+			AddMachineCycles({6});
 		}
 		else if (data == 0x2A)
 		{
@@ -50,7 +50,7 @@ public:
 			// LD IY,(nn)	11111101 00101010 nnnnnnnn nnnnnnnn
 			_source.BuildAbsoluteAddress(location + GetInstructionSize(), cpu, transparent);
 			_target.SetMode(EffectiveAddress::Mode::HL);
-			AddExecuteCycleCount(16);
+			AddMachineCycles({4, 3, 3, 3, 3});
 		}
 		else if (data == 0x22)
 		{
@@ -59,7 +59,7 @@ public:
 			// LD (nn),IY	11111101 00100010 nnnnnnnn nnnnnnnn
 			_source.SetMode(EffectiveAddress::Mode::HL);
 			_target.BuildAbsoluteAddress(location + GetInstructionSize(), cpu, transparent);
-			AddExecuteCycleCount(16);
+			AddMachineCycles({4, 3, 3, 3, 3});
 		}
 		else
 		{
@@ -68,7 +68,7 @@ public:
 			// LD IY,nn		11111101 00100001 nnnnnnnn nnnnnnnn
 			_source.BuildImmediateData(BITCOUNT_WORD, location + GetInstructionSize(), cpu, transparent);
 			_target.Decode16BitRegister(data.GetDataSegment(4, 2));
-			AddExecuteCycleCount(10);
+			AddMachineCycles({4, 3, 3});
 		}
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset() || _target.UsesIndexOffset()));

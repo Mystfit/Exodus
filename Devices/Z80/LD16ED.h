@@ -35,14 +35,14 @@ public:
 			// LD dd,(nn)	11101101 01dd1011 nnnnnnnn nnnnnnnn
 			_source.BuildAbsoluteAddress(location + GetInstructionSize(), cpu, transparent);
 			_target.Decode16BitRegister(data.GetDataSegment(4, 2));
-			AddExecuteCycleCount(16);
+			AddMachineCycles({4, 3, 3, 3, 3});
 		}
 		else
 		{
 			// LD (nn),dd	11101101 01dd0011 nnnnnnnn nnnnnnnn
 			_source.Decode16BitRegister(data.GetDataSegment(4, 2));
 			_target.BuildAbsoluteAddress(location + GetInstructionSize(), cpu, transparent);
-			AddExecuteCycleCount(16);
+			AddMachineCycles({4, 3, 3, 3, 3});
 		}
 
 		AddInstructionSize(_source.ExtensionSize());

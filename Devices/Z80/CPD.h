@@ -33,7 +33,7 @@ public:
 		// CPD		11101101 10101001
 		_source.SetMode(EffectiveAddress::Mode::HLPostDec);
 		_target.SetMode(EffectiveAddress::Mode::A);
-		AddExecuteCycleCount(12);
+		AddMachineCycles({4, 3, 5});
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset() || _target.UsesIndexOffset()));
 		AddInstructionSize(_source.ExtensionSize());
