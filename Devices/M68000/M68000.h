@@ -214,6 +214,7 @@ public:
 
 	// Memory access functions
 	FunctionCode GetFunctionCode(bool programReference) const;
+	void AddPendingAccessTime(double accessTime);
 	double ReadMemory(const M68000Long& location, Data& data, FunctionCode code, bool transparent, const M68000Long& currentPC, bool processingInstruction, const M68000Word& instructionRegister, bool rmwCycleInProgress, bool rmwCycleFirstOperation);
 	double ReadMemory(const M68000Long& location, Data& data, FunctionCode code, const M68000Long& currentPC, bool processingInstruction, const M68000Word& instructionRegister, bool rmwCycleInProgress, bool rmwCycleFirstOperation);
 	void ReadMemoryTransparent(const M68000Long& location, Data& data, FunctionCode code, bool rmwCycleInProgress, bool rmwCycleFirstOperation) const;
@@ -297,6 +298,9 @@ private:
 	// Clock source functions
 	void ApplyClockStateChange(ClockID targetClock, double clockRate);
 
+	// Execute functions
+	double CompleteExecuteStep(unsigned int cyclesExecuted, double additionalTime);
+
 	// Memory access functions
 	IBusInterface::AccessResult PerformReadBusCycle(unsigned int location, Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext);
 	IBusInterface::AccessResult PerformWriteBusCycle(unsigned int location, const Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext);
@@ -309,6 +313,10 @@ private:
 	// Cycle counters
 	uint64_t _currentCycle = 0;
 	double _currentTime = 0;
+
+	// The execution time of memory accesses in the current step which were made by functions
+	// that don't return it, such as when reading the extension words of an instruction
+	double _pendingAccessTime = 0;
 
 	// Opcode decode table
 	std::list<M68000Instruction*> _opcodeList;

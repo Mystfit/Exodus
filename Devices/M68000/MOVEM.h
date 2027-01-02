@@ -206,7 +206,7 @@ public:
 		{
 			_size = BITCOUNT_LONG;
 		}
-		cpu->ReadMemory(location + GetInstructionSize(), _mask, cpu->GetFunctionCode(true), transparent, location + GetInstructionSize(), true, GetInstructionRegister(), false, false);
+		cpu->AddPendingAccessTime(cpu->ReadMemory(location + GetInstructionSize(), _mask, cpu->GetFunctionCode(true), transparent, location + GetInstructionSize(), true, GetInstructionRegister(), false, false));
 		AddInstructionSize(_mask.GetByteSize());
 
 		_memoryToRegisters = (data.GetBit(10));

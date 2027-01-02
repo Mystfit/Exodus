@@ -330,6 +330,7 @@ void M68000::Initialize()
 	// Reset these counters on a hard reset only
 	_currentCycle = 0;
 	_currentTime = 0;
+	_pendingAccessTime = 0.0;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -446,15 +447,15 @@ ExecuteTime M68000::ProcessException(Exceptions vector)
 		ClearCallStack();
 		SetSR_IPM(7);
 		M68000Long newSSP;
-		ReadMemory(vectorOffset, newSSP, FunctionCode::SupervisorProgram, 0, false, 0, false, false);
+		AddPendingAccessTime(ReadMemory(vectorOffset, newSSP, FunctionCode::SupervisorProgram, 0, false, 0, false, false));
 		AddDisassemblyAddressInfoOffset(vectorOffset, interruptVector.GetByteSize(), false, false, 0);
 		SetA(SP, newSSP);
-		ReadMemory(vectorOffset + newSSP.GetByteSize(), interruptVector, FunctionCode::SupervisorProgram, 0, false, 0, false, false);
+		AddPendingAccessTime(ReadMemory(vectorOffset + newSSP.GetByteSize(), interruptVector, FunctionCode::SupervisorProgram, 0, false, 0, false, false));
 		AddDisassemblyAddressInfoOffset(vectorOffset + newSSP.GetByteSize(), interruptVector.GetByteSize(), true, false, 0);
 	}
 	else
 	{
-		ReadMemory(vectorOffset, interruptVector, FunctionCode::SupervisorData, 0, false, 0, false, false);
+		AddPendingAccessTime(ReadMemory(vectorOffset, interruptVector, FunctionCode::SupervisorData, 0, false, 0, false, false));
 		AddDisassemblyAddressInfoOffset(vectorOffset, interruptVector.GetByteSize(), true, false, 0);
 	}
 
@@ -739,19 +740,13 @@ double M68000::ExecuteStep()
 	if (_resetLineState && _haltLineState)
 	{
 		Reset();
-		double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-		_currentCycle += cyclesExecuted;
-		_currentTime += totalExecutionTime;
-		return totalExecutionTime;
+		return CompleteExecuteStep(cyclesExecuted, additionalTime);
 	}
 
 	// If we don't have the bus or the HALT line is asserted, abort any further processing.
 	if (_bgLineState || _haltLineState || !GetDeviceContext()->DeviceEnabled())
 	{
-		double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-		_currentCycle += cyclesExecuted;
-		_currentTime += totalExecutionTime;
-		return totalExecutionTime;
+		return CompleteExecuteStep(cyclesExecuted, additionalTime);
 	}
 
 	// If an exception has been triggered from the debugger, process it.
@@ -779,10 +774,7 @@ double M68000::ExecuteStep()
 
 		// Process the exception
 		cyclesExecuted = ProcessException(_debugExceptionTriggerVector).cycles;
-		double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-		_currentCycle += cyclesExecuted;
-		_currentTime += totalExecutionTime;
-		return totalExecutionTime;
+		return CompleteExecuteStep(cyclesExecuted, additionalTime);
 	}
 
 	// Group 0 exception processing
@@ -823,20 +815,14 @@ double M68000::ExecuteStep()
 				_group0ExceptionPending = false;
 				SetProcessorState(State::Halted);
 			}
-			double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-			_currentCycle += cyclesExecuted;
-			_currentTime += totalExecutionTime;
-			return totalExecutionTime;
+			return CompleteExecuteStep(cyclesExecuted, additionalTime);
 		}
 	}
 
 	// If we're in a halted state, terminate instruction processing.
 	if (_processorState == State::Halted)
 	{
-		double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-		_currentCycle += cyclesExecuted;
-		_currentTime += totalExecutionTime;
-		return totalExecutionTime;
+		return CompleteExecuteStep(cyclesExecuted, additionalTime);
 	}
 
 	// If an external interrupt is pending, process it.
@@ -895,10 +881,7 @@ double M68000::ExecuteStep()
 			// Critical error. No device responded to the interrupt acknowledge cycle. The
 			// processor is now locked in the interrupt acknowledge cycle forever.
 			SetProcessorState(State::Halted);
-			double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-			_currentCycle += cyclesExecuted;
-			_currentTime += totalExecutionTime;
-			return totalExecutionTime;
+			return CompleteExecuteStep(cyclesExecuted, additionalTime);
 		}
 		//##TODO## Confirm this behaviour. This is based on a best guess, that the M68000
 		// probably drives the data lines low before starting the read, and considers the
@@ -922,10 +905,7 @@ double M68000::ExecuteStep()
 			additionalTime += PushStackFrame(GetPC(), GetSR(), false);
 			SetSR_IPM(_interruptPendingLevel);
 			cyclesExecuted = ProcessException(interruptVectorNumber).cycles;
-			double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-			_currentCycle += cyclesExecuted;
-			_currentTime += totalExecutionTime;
-			return totalExecutionTime;
+			return CompleteExecuteStep(cyclesExecuted, additionalTime);
 		}
 	}
 
@@ -1021,7 +1001,14 @@ double M68000::ExecuteStep()
 		}
 	}
 
-	double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
+	return CompleteExecuteStep(cyclesExecuted, additionalTime);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+double M68000::CompleteExecuteStep(unsigned int cyclesExecuted, double additionalTime)
+{
+	double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime + _pendingAccessTime;
+	_pendingAccessTime = 0.0;
 	_currentCycle += cyclesExecuted;
 	_currentTime += totalExecutionTime;
 	return totalExecutionTime;
@@ -1945,6 +1932,12 @@ M68000::FunctionCode M68000::GetFunctionCode(bool programReference) const
 	};
 	unsigned int codeTableIndex = ((unsigned int)GetSR_S() << 2) | ((unsigned int)programReference << 1) | ((unsigned int)!programReference);
 	return codeTable[codeTableIndex];
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::AddPendingAccessTime(double accessTime)
+{
+	_pendingAccessTime += accessTime;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
