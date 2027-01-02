@@ -3,7 +3,7 @@ title: "The libretro core doesn't guess what the frontend is doing with the mous
 author: Byron
 date: 2027-01-01
 branch: linux-support
-cost: { minutes: 353, tokens: 1637074 }
+cost: { minutes: 415, tokens: 1796958 }
 id: l-0a9b4530
 scope: repo
 status: active
@@ -42,6 +42,11 @@ In the code: `RestoreRemainingTime` in `System/DeviceContext.inl`, `RestoreState
 - A change to VDP timing is checked by calculating the old and new result for each step in one run, because Titan Overdrive 2 gives different pictures, sound and states each time it runs, even with the same build.
 
 In the code: `System/DeviceContext.cpp` (`ExecuteWorkerThreadStepMultipleDeviceSharedDependencies`, `ExecuteWorkerThreadStepSharedExecutionThreadSpinoff`), `Devices/315-5313/S315-5313_General.cpp` (`AdvanceProcessorState`).
+- After waiting for the helper thread to rejoin, the main thread checks again which processor is behind, because the request to rejoin is cleared before the other processor has caught up.
+- The flags for the helper thread are atomic instead of volatile, because their order has to hold on ARM processors as well.
+- The bus arbiter remembers when the 68000 took its bus back, because an access by the 68000 itself can apply that change before the waiting Z80 sees it.
+
+In the code: `System/DeviceContext.cpp` (`ExecuteWorkerThreadStepMultipleDeviceSharedDependencies`), `System/DeviceContext.h`, `Devices/MD1600IO/MDBusArbiter.cpp` (`ReadZ80ToM68000`, `WriteZ80ToM68000`, `ApplyLineStateChange`).
 
 ## Tried and ruled out
 - Comparing held keys with key events to find out if Game Focus is on. RetroArch always sends the event for releasing a key, so the first version stayed on after Game Focus was turned off. A second version worked with Scroll Lock, but not with another key or with "Auto Enable Game Focus".
@@ -55,6 +60,8 @@ In the code: `System/DeviceContext.cpp` (`ExecuteWorkerThreadStepMultipleDeviceS
 - Comparing checksums of separate runs of Titan Overdrive 2: the old build differs from itself, because rollbacks depend on the timing of the threads.
 - Comparing complete saved states without excluding anything: the creation time and `Group0Vector` differ in each run.
 - Blaming the VDP change for a higher number of rollbacks: with both calculations in one build, so at the same speed, the numbers were about equal.
+- DMA as the cause of most rollbacks: the larger cause has nothing to do with DMA, and a ROM which uses DMA all the time has none.
+- Testing only the first 5000 frames of Titan Overdrive 2: the second cause is in one scene around frame 5900.
 
 ## Watch out
 - RetroArch keeps F2, F3 and its other keys unless Game Focus is on, so Shift+F3 shows its FPS counter instead of running one frame. That isn't a bug in the core.
@@ -67,3 +74,6 @@ In the code: `System/DeviceContext.cpp` (`ExecuteWorkerThreadStepMultipleDeviceS
 In the code: `BufferSizeIncrement` in `Support Libraries/HierarchicalStorage/HierarchicalStorageNode.h` and `HierarchicalStorageAttribute.h`; `WriteBinaryInvertedByteOrder` in `Support Libraries/Stream/Stream.inl`; `System::LoadStateFromStream` and `LoadModuleRelationshipsNode` in `System/System.cpp`; `M68000::ExecuteStep` in `Devices/M68000/M68000.cpp`.
 - To make the deadlock happen almost every time, sleep for a few microseconds after the helper thread wakes from `_sharedExecuteThreadSpinoffStateChangeRequested`.
 - Give each test run a time limit, because a deadlocked run never ends and blocks the runs after it.
+- `SetSystemRollback` names both devices and both times, but it writes them to `std::wcout`, which shows nothing once `printf` has been used. Use `fprintf(stderr)` to see them.
+- The same rollback distance each time, such as 3252ns, means a fixed cause and not the timing of the threads.
+- Sonic 3 isn't always the same between two runs of the older builds either, so repeat a comparison of states before blaming a change.

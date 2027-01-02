@@ -386,9 +386,12 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
 - [ ] Memory: the VDP keeps detailed information about every pixel in three buffers of 512x512, for the debugger. Allow this to be turned off.
 - [ ] ROMs over 4MB need bank switching, which isn't supported. Titan Overdrive 2 is 8MB, and ran from start to finish with a quick test version
       of the Super Street Fighter 2 mapper: a 4MB window, and bank registers at `0xA130F3` to `0xA130FF`.
-- [ ] **Titan Overdrive 2 isn't the same each time it runs.** It causes hundreds of rollbacks, and the results depend on the timing of the threads.
-      Sonic 3 and the test ROMs have almost none. It once reached the "invalid rollback timeslice" error, and the VDP is sometimes asked to
-      advance to a time which has already passed. Find out which device causes the rollbacks first.
+- [x] **Fix the causes of most rollbacks.** Titan Overdrive 2 had hundreds in each run, and now has 2 or 3. The Z80 executed one instruction too
+      early after the 68000 rejoined its thread, and it asked for the bus slightly too early after a DMA.
+- [ ] **The emulator can hang after a rollback.** When the 68000 is restarted, it can be slightly behind the time of the rollback, so its next line
+      change gets a negative time. That's the "invalid rollback timeslice" error. Design a fix with the owner first.
+- [ ] The VDP sometimes finishes a DMA after the 68000 has already moved past that time, which causes the last rollbacks. They still make Titan
+      Overdrive 2 slightly different in each run, and probably Sonic 3 now and then.
 - [ ] Some scenes of Titan Overdrive 2 are wrong, such as the arcade, the plasma twisters and the logo. They use undocumented features of the VDP.
       The author of jgenesis describes what each one needs: https://jsgroth.dev/blog/posts/titan-overdrive-2-part-1/ and part 2.
 - [ ] The VDP never stops at the trigger point of the external interrupt, because `updatePointEXIntActive` in `AdvanceProcessorState` is never set.
