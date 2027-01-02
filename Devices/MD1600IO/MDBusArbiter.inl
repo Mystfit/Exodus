@@ -4,6 +4,7 @@
 enum class MDBusArbiter::CELineID
 {
 	RW = 1,
+	FC,
 	UDS,
 	LDS,
 	OE0,
@@ -26,6 +27,7 @@ enum class MDBusArbiter::LineID
 {
 	CART = 1, // I
 	VPA,      // O
+	DTACK,    // O
 	INTAK,    // O
 	BR,       // IO
 	BG,       // I
@@ -40,6 +42,12 @@ enum class MDBusArbiter::LineID
 	// These pseudo-lines are used to control settings for this device
 	ActivateTMSS,
 	ActivateBootROM
+};
+
+//----------------------------------------------------------------------------------------------------------------------
+enum class MDBusArbiter::ClockID
+{
+	VCLK = 1
 };
 
 //----------------------------------------------------------------------------------------------------------------------

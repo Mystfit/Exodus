@@ -2,6 +2,7 @@
 #define __MDBUSARBITER_H__
 #include "DeviceInterface/DeviceInterface.pkg"
 #include "Device/Device.pkg"
+#include "MDRefreshTimer.h"
 #include <mutex>
 
 class MDBusArbiter :public Device
@@ -51,6 +52,12 @@ public:
 	virtual void AssertCurrentOutputLineState() const;
 	virtual void NegateCurrentOutputLineState() const;
 
+	// Clock source functions
+	virtual unsigned int GetClockSourceID(const Marshal::In<std::wstring>& clockSourceName) const;
+	virtual Marshal::Ret<std::wstring> GetClockSourceName(unsigned int clockSourceID) const;
+	virtual void SetClockSourceRate(unsigned int clockInput, double clockRate, IDeviceContext* caller, double accessTime, unsigned int accessContext);
+	virtual void TransparentSetClockSourceRate(unsigned int clockInput, double clockRate);
+
 	// Savestate functions
 	virtual void LoadState(IHierarchicalStorageNode& node);
 	virtual void SaveState(IHierarchicalStorageNode& node) const;
@@ -59,6 +66,7 @@ private:
 	// Enumerations
 	enum class CELineID;
 	enum class LineID;
+	enum class ClockID;
 	enum class MemoryInterface;
 
 	// Structures
@@ -66,6 +74,7 @@ private:
 
 private:
 	// CE line state functions
+	unsigned int BuildCELineState(unsigned int location, unsigned int currentCELineState, const IBusInterface* sourceBusInterface, IDeviceContext* caller, double accessTime) const;
 	template<bool CartInLineAsserted>
 	inline unsigned int BuildCELineM68K(unsigned int targetAddress, bool write, bool ceLineUDS, bool ceLineLDS, bool ceLineOE0, IDeviceContext* caller, double accessTime) const;
 	inline unsigned int BuildCELineZ80(unsigned int targetAddress) const;
@@ -108,6 +117,8 @@ private:
 
 	// CE line masks
 	unsigned int _ceLineMaskReadHighWriteLow;
+	unsigned int _ceLineMaskFC;
+	unsigned int _ceLineBitNumberFC;
 	unsigned int _ceLineMaskUDS;
 	unsigned int _ceLineMaskLDS;
 	unsigned int _ceLineMaskOE0;
@@ -123,6 +134,10 @@ private:
 	unsigned int _ceLineMaskNOE;
 	unsigned int _ceLineMaskZRAM;
 	unsigned int _ceLineMaskSOUND;
+
+	// Memory refresh
+	mutable MDRefreshTimer _refreshTimer;
+	MDRefreshTimer::State _brefreshTimerState;
 
 	// Line access
 	std::mutex _lineMutex;

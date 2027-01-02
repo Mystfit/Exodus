@@ -297,6 +297,10 @@ private:
 	// Clock source functions
 	void ApplyClockStateChange(ClockID targetClock, double clockRate);
 
+	// Memory access functions
+	IBusInterface::AccessResult PerformReadBusCycle(unsigned int location, Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext);
+	IBusInterface::AccessResult PerformWriteBusCycle(unsigned int location, const Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext);
+
 private:
 	// Bus interface
 	mutable ReadWriteLock _externalReferenceLock;
@@ -422,6 +426,8 @@ private:
 	std::condition_variable _advanceToTargetLineStateChanged;
 	mutable bool _autoVectorPendingInterrupt;
 	mutable double _autoVectorPendingInterruptChangeTime;
+	bool _dataTransferAcknowledgeDelayed;
+	double _dataTransferAcknowledgeTime;
 	bool _resetLineState;
 	bool _haltLineState;
 	bool _brLineState;
