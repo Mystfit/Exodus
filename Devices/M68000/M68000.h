@@ -104,6 +104,7 @@ public:
 	double PushStackFrame(const M68000Long& pc, const M68000Word& sr, const M68000Word& instructionRegister, const M68000Long& accessAddress, bool read, bool processingInstruction, FunctionCode functionCode);
 	ExecuteTime ProcessException(Exceptions vector);
 	ExecuteTime GetExceptionProcessingTime(Exceptions vector) const;
+	double GetAutoVectorSynchronizationTime(double interruptProcessingStartTime) const;
 	bool ExceptionDisabled(Exceptions vector);
 	void ExceptionLogIfRequested(Exceptions vector);
 	void ExceptionBreakIfRequested(Exceptions vector);
@@ -424,6 +425,8 @@ private:
 	volatile bool _lineAccessPending;
 	double _lastTimesliceLength;
 	double _blastTimesliceLength;
+	double _eClockPeriodStart;
+	double _beClockPeriodStart;
 	std::list<LineAccess> _lineAccessBuffer;
 	std::list<LineAccess> _blineAccessBuffer;
 	bool _suspendWhenBusReleased;
