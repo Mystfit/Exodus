@@ -3,7 +3,7 @@ title: "The libretro core doesn't guess what the frontend is doing with the mous
 author: Byron
 date: 2027-01-01
 branch: linux-support
-cost: { minutes: 415, tokens: 1796958 }
+cost: { minutes: 416, tokens: 1798535 }
 id: l-0a9b4530
 scope: repo
 status: active
@@ -47,6 +47,10 @@ In the code: `System/DeviceContext.cpp` (`ExecuteWorkerThreadStepMultipleDeviceS
 - The bus arbiter remembers when the 68000 took its bus back, because an access by the 68000 itself can apply that change before the waiting Z80 sees it.
 
 In the code: `System/DeviceContext.cpp` (`ExecuteWorkerThreadStepMultipleDeviceSharedDependencies`), `System/DeviceContext.h`, `Devices/MD1600IO/MDBusArbiter.cpp` (`ReadZ80ToM68000`, `WriteZ80ToM68000`, `ApplyLineStateChange`).
+- The main thread checks that both processors reached the end of the timeslice after it waited for the helper thread, because the helper thread can hand its processor back unfinished.
+- A device which uses transient execution, such as the VDP, reports its own progress, because it can still be working when `ExecuteTimeslice` returns. If the system set the progress instead, the 68000 wouldn't wait for a DMA.
+
+In the code: `System/DeviceContext.cpp` (`SharedExecutionThreadDevicesReachedEndOfTimeslice`, `ExecuteWorkerThreadTimeslice`), `Devices/315-5313/S315-5313_General.cpp` (`ExecuteTimeslice`).
 
 ## Tried and ruled out
 - Comparing held keys with key events to find out if Game Focus is on. RetroArch always sends the event for releasing a key, so the first version stayed on after Game Focus was turned off. A second version worked with Scroll Lock, but not with another key or with "Auto Enable Game Focus".
@@ -62,6 +66,8 @@ In the code: `System/DeviceContext.cpp` (`ExecuteWorkerThreadStepMultipleDeviceS
 - Blaming the VDP change for a higher number of rollbacks: with both calculations in one build, so at the same speed, the numbers were about equal.
 - DMA as the cause of most rollbacks: the larger cause has nothing to do with DMA, and a ROM which uses DMA all the time has none.
 - Testing only the first 5000 frames of Titan Overdrive 2: the second cause is in one scene around frame 5900.
+- A rollback as the cause of the "invalid rollback timeslice" hang: it also happened in a run without any earlier rollback.
+- Suspending being switched off too early as the cause of late DMA releases: a log showed that it stayed on.
 
 ## Watch out
 - RetroArch keeps F2, F3 and its other keys unless Game Focus is on, so Shift+F3 shows its FPS counter instead of running one frame. That isn't a bug in the core.
@@ -77,3 +83,5 @@ In the code: `BufferSizeIncrement` in `Support Libraries/HierarchicalStorage/Hie
 - `SetSystemRollback` names both devices and both times, but it writes them to `std::wcout`, which shows nothing once `printf` has been used. Use `fprintf(stderr)` to see them.
 - The same rollback distance each time, such as 3252ns, means a fixed cause and not the timing of the threads.
 - Sonic 3 isn't always the same between two runs of the older builds either, so repeat a comparison of states before blaming a change.
+- A short delay in the suspected gap shows quickly if a theory about threads is right, but it has to be in the right thread. The first attempt delayed the main thread and showed nothing.
+- Frame 15860 of Titan Overdrive 2 differs between some runs, so a single different picture there doesn't point to a new change.
