@@ -48,20 +48,20 @@ public:
 			// JP (IX)		11011101 11101001
 			// JP (IY)		11111101 11101001
 			_source.SetMode(EffectiveAddress::Mode::HL);
-			AddExecuteCycleCount(4);
+			AddMachineCycles({4});
 		}
 		else if (data.GetDataSegment(0, 3) == 0x03)
 		{
 			// JP nn			11000011 nnnnnnnn nnnnnnnn
 			_source.BuildImmediateData(BITCOUNT_WORD, location + GetInstructionSize(), cpu, transparent);
-			AddExecuteCycleCount(10);
+			AddMachineCycles({4, 3, 3});
 		}
 		else
 		{
 			// JP cc,nn		11***010 nnnnnnnn nnnnnnnn
 			_source.BuildImmediateData(BITCOUNT_WORD, location + GetInstructionSize(), cpu, transparent);
 			_conditionCode = (ConditionCode)data.GetDataSegment(3, 3);
-			AddExecuteCycleCount(10);
+			AddMachineCycles({4, 3, 3});
 		}
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset()));

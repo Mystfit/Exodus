@@ -30,7 +30,7 @@ public:
 		_target.SetIndexState(GetIndexState(), GetIndexOffset());
 
 		_target.SetMode(EffectiveAddress::Mode::A);
-		AddExecuteCycleCount(4);
+		AddMachineCycles({4});
 
 		AddInstructionSize(GetIndexOffsetSize(_target.UsesIndexOffset()));
 		AddInstructionSize(_target.ExtensionSize());

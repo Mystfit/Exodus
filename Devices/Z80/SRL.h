@@ -33,7 +33,7 @@ public:
 		if (_target.Decode8BitRegister(data.GetDataSegment(0, 3)))
 		{
 			// SRL r			11001011 00111rrr
-			AddExecuteCycleCount(4);
+			AddMachineCycles({4});
 		}
 		else
 		{
@@ -41,14 +41,17 @@ public:
 			// SRL (IX+d)	11011101 11001011 dddddddd 00111110
 			// SRL (IY+d)	11111101 11001011 dddddddd 00111110
 			_target.SetMode(EffectiveAddress::Mode::HLIndirect);
-			AddExecuteCycleCount(11);
 
 			if (GetIndexState() != EffectiveAddress::IndexState::None)
 			{
 				_doubleOutput = true;
 				_targetHL.SetIndexState(GetIndexState(), GetIndexOffset());
 				_targetHL.SetMode(EffectiveAddress::Mode::HLIndirect);
-				AddExecuteCycleCount(4);
+				AddMachineCycles({3, 5, 4, 3});
+			}
+			else
+			{
+				AddMachineCycles({4, 4, 3});
 			}
 		}
 

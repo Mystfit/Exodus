@@ -4,7 +4,9 @@ This core emulates the Zilog Z80 CPU.
 
 Known Inaccuracies:
 -Opcodes are executed in a single indivisible step, with all bus access for that opcode
-occurring at the same logical unit of time.
+occurring at the same logical unit of time. If the bus is requested while an opcode is being
+executed, it's released at the end of the correct machine cycle, but the remaining bus
+accesses for that opcode have already been made.
 -The undocumented Y and X flag results after a BIT opcode will not be correct in all
 cases, due to incomplete information. See the notes in the BIT opcode.
 
@@ -82,7 +84,7 @@ public:
 	virtual void RevokeSetLineState(unsigned int targetLine, const Data& lineData, double reportedTime, IDeviceContext* caller, double accessTime, unsigned int accessContext);
 	virtual void AssertCurrentOutputLineState() const;
 	virtual void NegateCurrentOutputLineState() const;
-	void ApplyLineStateChange(unsigned int targetLine, const Data& lineData, std::unique_lock<std::mutex>& lock);
+	void ApplyLineStateChange(unsigned int targetLine, const Data& lineData, double changeTime, std::unique_lock<std::mutex>& lock);
 
 	// Clock source functions
 	virtual unsigned int GetClockSourceID(const Marshal::In<std::wstring>& clockSourceName) const;
@@ -284,6 +286,18 @@ private:
 	struct CalculateCELineStateContext;
 
 private:
+	// Execute functions
+	double CompleteStep(const ExecuteTime& stepTime, double startTime);
+
+	// Line functions
+	double GetLineStateChangeTime(unsigned int targetLine, double accessTime) const;
+	void AcknowledgeBusRequestDuringLastStep(std::unique_lock<std::mutex>& lock);
+
+	// Savestate functions
+	static void LoadStepTime(IHierarchicalStorageNode& node, ExecuteTime& stepTime);
+	static void SaveStepTime(IHierarchicalStorageNode& node, const ExecuteTime& stepTime);
+
+private:
 	// Bus interface
 	mutable ReadWriteLock _externalReferenceLock;
 	IBusInterface* _memoryBus;
@@ -340,6 +354,20 @@ private:
 	// External signals
 	bool _processorStopped;
 	bool _bprocessorStopped;
+
+	// The time at which the last step began, and the machine cycles it contained. We need to
+	// keep this after the step is complete, because the other devices haven't reached the same
+	// time yet, and can still request the bus.
+	double _lastStepStartTime = 0;
+	double _blastStepStartTime = 0;
+	ExecuteTime _lastStepTime;
+	ExecuteTime _blastStepTime;
+
+	// The machine cycles which still need to be completed when the bus is returned to us, if
+	// it was released before the end of an instruction
+	ExecuteTime _interruptedStepTime;
+	ExecuteTime _binterruptedStepTime;
+	double _busReturnedTime = 0;
 
 	// CE line masks
 	unsigned int _ceLineMaskRD;

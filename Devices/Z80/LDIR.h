@@ -33,7 +33,7 @@ public:
 		// LDIR		11101101 10110000
 		_source.SetMode(EffectiveAddress::Mode::HLPostInc);
 		_target.SetMode(EffectiveAddress::Mode::DEPostInc);
-		AddExecuteCycleCount(12);
+		AddMachineCycles({4, 3, 5});
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset() || _target.UsesIndexOffset()));
 		AddInstructionSize(_source.ExtensionSize());
@@ -69,7 +69,7 @@ public:
 		}
 		else
 		{
-			additionalCycles.cycles = 5;
+			additionalCycles.AddMachineCycles({5});
 		}
 		return GetExecuteCycleCount(additionalTime) + additionalCycles;
 	}

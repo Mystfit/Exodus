@@ -40,12 +40,12 @@ struct Z80Instruction::Disassembly
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
 Z80Instruction::Z80Instruction()
-:_instructionSize(0), _mandatoryIndexOffset(false), _transparentOpcode(false), _indexState(EffectiveAddress::IndexState::None), _executeCycleCount(0)
+:_instructionSize(0), _mandatoryIndexOffset(false), _transparentOpcode(false), _indexState(EffectiveAddress::IndexState::None), _executeCycleCount()
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
 Z80Instruction::Z80Instruction(const Z80Instruction& object)
-:_instructionSize(object._instructionSize), _indexState(object._indexState), _instructionLocation(object._instructionLocation), _instructionRegister(object._instructionRegister), _indexOffset(object._indexOffset), _transparentOpcode(object._transparentOpcode), _mandatoryIndexOffset(object._mandatoryIndexOffset), _executeCycleCount(0)
+:_instructionSize(object._instructionSize), _indexState(object._indexState), _instructionLocation(object._instructionLocation), _instructionRegister(object._instructionRegister), _indexOffset(object._indexOffset), _transparentOpcode(object._transparentOpcode), _mandatoryIndexOffset(object._mandatoryIndexOffset), _executeCycleCount()
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -122,9 +122,9 @@ ExecuteTime Z80Instruction::GetExecuteCycleCount(double additionalTime) const
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void Z80Instruction::AddExecuteCycleCount(const ExecuteTime& executeCycleCount)
+void Z80Instruction::AddMachineCycles(std::initializer_list<unsigned int> machineCycleLengths)
 {
-	_executeCycleCount += executeCycleCount;
+	_executeCycleCount.AddMachineCycles(machineCycleLengths);
 }
 
 //----------------------------------------------------------------------------------------------------------------------

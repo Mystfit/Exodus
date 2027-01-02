@@ -33,7 +33,7 @@ public:
 		// CPIR		11101101 10110001
 		_source.SetMode(EffectiveAddress::Mode::HLPostInc);
 		_target.SetMode(EffectiveAddress::Mode::A);
-		AddExecuteCycleCount(12);
+		AddMachineCycles({4, 3, 5});
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset() || _target.UsesIndexOffset()));
 		AddInstructionSize(_source.ExtensionSize());
@@ -46,7 +46,7 @@ public:
 		Z80Byte op1;
 		Z80Byte op2;
 		Z80Byte result;
-		ExecuteTime additionalCycles = 0;
+		ExecuteTime additionalCycles;
 
 		// Perform the operation
 		additionalTime += _source.Read(cpu, location, op1);
@@ -74,7 +74,7 @@ public:
 		}
 		else
 		{
-			additionalCycles = 5;
+			additionalCycles.AddMachineCycles({5});
 		}
 		return GetExecuteCycleCount(additionalTime) + additionalCycles;
 	}

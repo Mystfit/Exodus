@@ -2,6 +2,7 @@
 #include "Z80Opcodes.pkg"
 //##DEBUG##
 #include <iostream>
+#include <cmath>
 namespace Z80{
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -432,6 +433,10 @@ void Z80::Initialize()
 	// Synchronize the changed register state with the current register state
 	PopulateChangedRegStateFromCurrentState();
 
+	// Forget about the last instruction
+	_lastStepStartTime = 0;
+	_lastStepTime = ExecuteTime();
+
 	// Reset these counters on a hard reset only
 	_currentCycle = 0;
 	_currentTime = 0;
@@ -442,6 +447,7 @@ void Z80::Reset()
 {
 	_processorStopped = false;
 	_maskInterruptsNextOpcode = false;
+	_interruptedStepTime = ExecuteTime();
 
 	// These defaults obtained from "The Undocumented Z80 Documented" by Sean Young. Some
 	// additional info from http://www.z80.info/interrup.htm says the I and R registers
@@ -515,8 +521,8 @@ bool Z80::UsesExecuteSuspend() const
 //----------------------------------------------------------------------------------------------------------------------
 double Z80::ExecuteStep()
 {
-	unsigned int cyclesExecuted = 1;
-	double additionalTime = 0;
+	ExecuteTime stepTime;
+	double stepStartTime = GetCurrentTimesliceProgress();
 
 	// If we have any pending line state changes waiting, apply any which we have now
 	// reached.
@@ -557,7 +563,7 @@ double Z80::ExecuteStep()
 			}
 			else
 			{
-				ApplyLineStateChange(lineAccess.lineID, lineAccess.state, lock);
+				ApplyLineStateChange(lineAccess.lineID, lineAccess.state, lineAccess.accessTime, lock);
 			}
 		}
 	}
@@ -604,12 +610,25 @@ double Z80::ExecuteStep()
 			Reset();
 			_resetLastStep = true;
 		}
-		double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-		_currentCycle += cyclesExecuted;
-		_currentTime += totalExecutionTime;
-		return totalExecutionTime;
+		stepTime.AddMachineCycle(1);
+		return CompleteStep(stepTime, stepStartTime);
 	}
 	_resetLastStep = false;
+
+	// If we released the bus before the end of an instruction, complete the remaining machine
+	// cycles now that it has been returned. Note that the bus may have been returned before the
+	// current time, if it was released for less time than was left of the instruction.
+	if (_interruptedStepTime.GetMachineCycleCount() > 0)
+	{
+		stepTime = _interruptedStepTime;
+		_interruptedStepTime = ExecuteTime();
+		if (_busReturnedTime < stepStartTime)
+		{
+			double clockPeriod = CalculateExecutionTime(1);
+			stepStartTime -= std::floor((stepStartTime - _busReturnedTime) / clockPeriod) * clockPeriod;
+		}
+		return CompleteStep(stepTime, stepStartTime);
+	}
 
 	// If interrupts are not being suppressed for this opcode, and we've received either
 	// a non-maskable interrupt, or a normal interrupt while interrupts are not being
@@ -643,7 +662,7 @@ double Z80::ExecuteStep()
 			PushCallStack(GetPC().GetData(), 0x66, GetPC().GetData(), L"NMI", true);
 			SetPC(Z80Word(0x66));
 
-			cyclesExecuted = 11;
+			stepTime.AddMachineCycles({5, 3, 3});
 			AddRefresh(1);
 			_nmiLineState = false;
 		}
@@ -660,7 +679,7 @@ double Z80::ExecuteStep()
 				std::wcout << "Z80 Attempted interrupt mode 0\n";
 				GetDeviceContext()->WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"Z80 Attempted interrupt mode 0"));
 
-				cyclesExecuted = 13;
+				stepTime.AddMachineCycles({7, 3, 3});
 			}
 			else if (GetInterruptMode() == 1)
 			{
@@ -675,7 +694,7 @@ double Z80::ExecuteStep()
 				PushCallStack(GetPC().GetData(), 0x38, GetPC().GetData(), L"INT - mode 1", true);
 				SetPC(Z80Word(0x38));
 
-				cyclesExecuted = 13;
+				stepTime.AddMachineCycles({7, 3, 3});
 			}
 			else if (GetInterruptMode() == 2)
 			{
@@ -684,7 +703,7 @@ double Z80::ExecuteStep()
 				std::wcout << "Z80 Attempted interrupt mode 2\n";
 				GetDeviceContext()->WriteLogEvent(LogEntry(LogEntry::EventLevel::Error, L"Z80 Attempted interrupt mode 2"));
 
-				cyclesExecuted = 19;
+				stepTime.AddMachineCycles({7, 3, 3, 3, 3});
 			}
 
 			//##FIX## What about the IORQ line? This line when asserted with the M1 line
@@ -695,10 +714,7 @@ double Z80::ExecuteStep()
 			AddRefresh(1);
 		}
 
-		double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-		_currentCycle += cyclesExecuted;
-		_currentTime += totalExecutionTime;
-		return totalExecutionTime;
+		return CompleteStep(stepTime, stepStartTime);
 	}
 	_maskInterruptsNextOpcode = false;
 
@@ -713,7 +729,6 @@ double Z80::ExecuteStep()
 		// instruction only includes the bytes which follow any prefix bytes.
 		static const unsigned int prefixCycles = 4;
 
-		cyclesExecuted = 0;
 		bool mandatoryIndexOffset = false;
 		Z80Byte indexOffset;
 		const Z80Instruction* nextOpcodeType = 0;
@@ -724,7 +739,7 @@ double Z80::ExecuteStep()
 		EffectiveAddress::IndexState indexState = EffectiveAddress::IndexState::None;
 
 		// Read the first byte of the instruction
-		additionalTime += ReadMemory(readLocation++, opcode, false);
+		stepTime.additionalTime += ReadMemory(readLocation++, opcode, false);
 		++instructionSize;
 		// If the first byte is a prefix byte, process it, and read the second byte.
 		if ((opcode == 0xDD) || (opcode == 0xFD))
@@ -738,16 +753,16 @@ double Z80::ExecuteStep()
 			{
 				indexState = EffectiveAddress::IndexState::IY;
 			}
-			additionalTime += ReadMemory(readLocation++, opcode, false);
+			stepTime.additionalTime += ReadMemory(readLocation++, opcode, false);
 			++instructionSize;
 
 			// Read the displacement value for the index register. Note that we have not
 			// added it to the instruction size or incremented the read location. At this
 			// point, we don't know if it's required or not yet. In most cases, this is
 			// only determined during the decode function for the opcode.
-			additionalTime += ReadMemory(readLocation, indexOffset, false);
+			stepTime.additionalTime += ReadMemory(readLocation, indexOffset, false);
 
-			cyclesExecuted += prefixCycles;
+			stepTime.AddMachineCycle(prefixCycles);
 		}
 		// If we've encountered two prefix bytes back to back, force the opcode to a NOP
 		// instruction.
@@ -764,13 +779,13 @@ double Z80::ExecuteStep()
 		// Select the decode table to use, and extract the opcode
 		if (opcode == 0xCB)
 		{
-			cyclesExecuted += prefixCycles;
+			stepTime.AddMachineCycle(prefixCycles);
 			if (indexState != EffectiveAddress::IndexState::None)
 			{
 				// Decode a DDCB or an FDCB opcode. These opcodes include a mandatory index
 				// displacement value as the third byte of the opcode.
 				mandatoryIndexOffset = true;
-				additionalTime += ReadMemory(readLocation++, indexOffset, false);
+				stepTime.additionalTime += ReadMemory(readLocation++, indexOffset, false);
 				++instructionSize;
 			}
 			else
@@ -784,7 +799,7 @@ double Z80::ExecuteStep()
 				// increment is always added for all opcodes later in this function.
 				AddRefresh(1);
 			}
-			additionalTime += ReadMemory(readLocation++, opcode, false);
+			stepTime.additionalTime += ReadMemory(readLocation++, opcode, false);
 			++instructionSize;
 			nextOpcodeType = _opcodeTableCB.GetInstruction(opcode.GetData());
 		}
@@ -794,9 +809,9 @@ double Z80::ExecuteStep()
 			// prefixed opcodes.
 			indexState = EffectiveAddress::IndexState::None;
 
-			cyclesExecuted += prefixCycles;
+			stepTime.AddMachineCycle(prefixCycles);
 			AddRefresh(1);
-			additionalTime += ReadMemory(readLocation++, opcode, false);
+			stepTime.additionalTime += ReadMemory(readLocation++, opcode, false);
 			++instructionSize;
 			nextOpcodeType = _opcodeTableED.GetInstruction(opcode.GetData());
 
@@ -832,8 +847,7 @@ double Z80::ExecuteStep()
 			nextOpcode->SetIndexOffset(indexOffset, mandatoryIndexOffset);
 			nextOpcode->Z80Decode(this, nextOpcode->GetInstructionLocation(), nextOpcode->GetInstructionRegister(), nextOpcode->GetTransparentFlag());
 			ExecuteTime opcodeExecuteTime = nextOpcode->Z80Execute(this, nextOpcode->GetInstructionLocation());
-			cyclesExecuted += opcodeExecuteTime.cycles;
-			additionalTime += opcodeExecuteTime.additionalTime;
+			stepTime += opcodeExecuteTime;
 
 			nextOpcode->~Z80Instruction();
 //			delete nextOpcode;
@@ -846,9 +860,28 @@ double Z80::ExecuteStep()
 			SetPC(GetPC() + instructionSize);
 		}
 	}
+	else
+	{
+		//##TODO## The real processor executes NOP instructions while it's stopped, so it can
+		// only respond to an interrupt or a bus request every 4 clock cycles.
+		stepTime.AddMachineCycle(1);
+	}
+	return CompleteStep(stepTime, stepStartTime);
+}
 
-	double totalExecutionTime = CalculateExecutionTime(cyclesExecuted) + additionalTime;
-	_currentCycle += cyclesExecuted;
+//----------------------------------------------------------------------------------------------------------------------
+double Z80::CompleteStep(const ExecuteTime& stepTime, double startTime)
+{
+	double totalExecutionTime = CalculateExecutionTime(stepTime.cycles) + stepTime.additionalTime;
+	std::unique_lock<std::mutex> lock(_lineMutex);
+	_lastStepStartTime = startTime;
+	_lastStepTime = stepTime;
+	AcknowledgeBusRequestDuringLastStep(lock);
+
+	// If the step began in the past, only return the time which hasn't already passed.
+	double timeAlreadyPassed = GetCurrentTimesliceProgress() - startTime;
+	totalExecutionTime = (timeAlreadyPassed < totalExecutionTime)? totalExecutionTime - timeAlreadyPassed: 0;
+	_currentCycle += stepTime.cycles;
 	_currentTime += totalExecutionTime;
 	return totalExecutionTime;
 }
@@ -871,6 +904,9 @@ void Z80::ExecuteRollback()
 	_iff2 = _biff2;
 	_maskInterruptsNextOpcode = _bmaskInterruptsNextOpcode;
 	_processorStopped = _bprocessorStopped;
+	_lastStepStartTime = _blastStepStartTime;
+	_lastStepTime = _blastStepTime;
+	_interruptedStepTime = _binterruptedStepTime;
 
 	_lastTimesliceLength = _blastTimesliceLength;
 
@@ -909,6 +945,9 @@ void Z80::ExecuteCommit()
 	_biff2 = _iff2;
 	_bmaskInterruptsNextOpcode = _maskInterruptsNextOpcode;
 	_bprocessorStopped = _processorStopped;
+	_blastStepStartTime = _lastStepStartTime;
+	_blastStepTime = _lastStepTime;
+	_binterruptedStepTime = _interruptedStepTime;
 
 	_blastTimesliceLength = _lastTimesliceLength;
 
@@ -948,6 +987,7 @@ void Z80::NotifyUpcomingTimeslice(double nanoseconds)
 		// boundaries.
 		i->accessTime -= _lastTimesliceLength;
 	}
+	_lastStepStartTime -= _lastTimesliceLength;
 	_lastTimesliceLength = nanoseconds;
 }
 
@@ -1039,18 +1079,27 @@ void Z80::SetLineState(unsigned int targetLine, const Data& lineData, IDeviceCon
 
 	// Insert the line access into the buffer. Note that entries in the buffer are sorted
 	// by access time from lowest to highest.
+	double changeTime = GetLineStateChangeTime(targetLine, accessTime);
 	std::list<LineAccess>::reverse_iterator i = _lineAccessBuffer.rbegin();
-	while ((i != _lineAccessBuffer.rend()) && (i->accessTime > accessTime))
+	while ((i != _lineAccessBuffer.rend()) && (i->accessTime > changeTime))
 	{
 		++i;
 	}
-	_lineAccessBuffer.insert(i.base(), LineAccess(targetLine, lineData, accessTime));
+	_lineAccessBuffer.insert(i.base(), LineAccess(targetLine, lineData, changeTime));
 
 	// Resume the main execution thread if it is currently suspended waiting for a line
 	// state change to be received.
 	if (_suspendUntilLineStateChangeReceived)
 	{
 		GetDeviceContext()->ResumeTimesliceExecution();
+	}
+
+	// If the bus has been requested during an instruction we've already executed, we need to
+	// respond now. By the time we execute another step, the device which requested the bus may
+	// have passed the time at which we release it.
+	if ((LineID)targetLine == LineID::BusReq)
+	{
+		AcknowledgeBusRequestDuringLastStep(lock);
 	}
 }
 
@@ -1074,10 +1123,11 @@ void Z80::RevokeSetLineState(unsigned int targetLine, const Data& lineData, doub
 
 	// Find the matching line state change entry in the line access buffer
 	std::list<LineAccess>::reverse_iterator i = _lineAccessBuffer.rbegin();
+	double changeTime = GetLineStateChangeTime(targetLine, reportedTime);
 	bool foundTargetEntry = false;
 	while (!foundTargetEntry && (i != _lineAccessBuffer.rend()))
 	{
-		if ((i->lineID == targetLine) && (i->state == lineData) && (i->accessTime == reportedTime))
+		if ((i->lineID == targetLine) && (i->state == lineData) && (i->accessTime == changeTime))
 		{
 			foundTargetEntry = true;
 			continue;
@@ -1119,7 +1169,76 @@ void Z80::NegateCurrentOutputLineState() const
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void Z80::ApplyLineStateChange(unsigned int targetLine, const Data& lineData, std::unique_lock<std::mutex>& lock)
+double Z80::GetLineStateChangeTime(unsigned int targetLine, double accessTime) const
+{
+	// According to the Z80 Family CPU User Manual, the BUSREQ line is sampled with the rising
+	// edge of the last clock period of any machine cycle, and the bus is released with the
+	// rising edge of the next clock pulse. We therefore need to know about a bus request one
+	// clock cycle before the end of a machine cycle. While the bus is released, the line is
+	// sampled in each clock cycle, and the same delay applies.
+	static const unsigned int busRequestSampleTime = 1;
+	return ((LineID)targetLine == LineID::BusReq)? accessTime + CalculateExecutionTime(busRequestSampleTime): accessTime;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Z80::AcknowledgeBusRequestDuringLastStep(std::unique_lock<std::mutex>& lock)
+{
+	// If the bus has already been released, there's nothing to do.
+	if (_busreqLineState || _busackLineState)
+	{
+		return;
+	}
+
+	// Find the next change to the BUSREQ line, and ensure it occurs during the last step
+	std::list<LineAccess>::const_iterator i = _lineAccessBuffer.begin();
+	while ((i != _lineAccessBuffer.end()) && (i->clockRateChange || ((LineID)i->lineID != LineID::BusReq)))
+	{
+		++i;
+	}
+	if ((i == _lineAccessBuffer.end()) || i->state.Zero() || (i->accessTime < _lastStepStartTime))
+	{
+		return;
+	}
+	double busRequestTime = i->accessTime;
+
+	// Find the machine cycle at the end of which the bus is released
+	//##TODO## Any time which is added by the memory is part of the machine cycle that accesses
+	// it. We add it to the last machine cycle, which is incorrect for instructions such as LDI.
+	unsigned int machineCycleCount = _lastStepTime.GetMachineCycleCount();
+	unsigned int machineCycleNo = 0;
+	unsigned int cyclesCompleted = 0;
+	double busReleaseTime = _lastStepStartTime;
+	bool lastMachineCycle = false;
+	while ((machineCycleNo < machineCycleCount) && ((machineCycleNo == 0) || (busReleaseTime < busRequestTime)))
+	{
+		cyclesCompleted += _lastStepTime.GetMachineCycleLength(machineCycleNo);
+		++machineCycleNo;
+		lastMachineCycle = (machineCycleNo == machineCycleCount);
+		busReleaseTime = _lastStepStartTime + CalculateExecutionTime(cyclesCompleted) + (lastMachineCycle? _lastStepTime.additionalTime: 0);
+	}
+	if ((machineCycleCount == 0) || (busReleaseTime < busRequestTime))
+	{
+		return;
+	}
+
+	// Keep the remaining machine cycles, so that we can complete them when the bus is returned
+	_interruptedStepTime = ExecuteTime();
+	for (unsigned int remainingCycleNo = machineCycleNo; remainingCycleNo < machineCycleCount; ++remainingCycleNo)
+	{
+		_interruptedStepTime.AddMachineCycle(_lastStepTime.GetMachineCycleLength(remainingCycleNo));
+	}
+	_interruptedStepTime.additionalTime = lastMachineCycle? 0: _lastStepTime.additionalTime;
+
+	// Release the bus. Note that we need to release our lock on lineMutex first. Refer to
+	// ApplyLineStateChange for more info.
+	_busackLineState = true;
+	lock.unlock();
+	_memoryBus->SetLineState((unsigned int)LineID::BusAck, Data(GetLineWidth((unsigned int)LineID::BusAck), (unsigned int)true), GetDeviceContext(), GetDeviceContext(), busReleaseTime, 0);
+	lock.lock();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Z80::ApplyLineStateChange(unsigned int targetLine, const Data& lineData, double changeTime, std::unique_lock<std::mutex>& lock)
 {
 	//##DEBUG##
 //	std::wstringstream message;
@@ -1136,6 +1255,17 @@ void Z80::ApplyLineStateChange(unsigned int targetLine, const Data& lineData, st
 		if (_busreqLineState != newState)
 		{
 			_busreqLineState = newState;
+			if (!_busreqLineState)
+			{
+				_busReturnedTime = changeTime;
+			}
+
+			// If the bus was requested during an instruction, the BUSACK line has already been
+			// asserted at the time the bus was released.
+			if (_busackLineState == _busreqLineState)
+			{
+				break;
+			}
 
 			// Release our lock on lineMutex. This is critical in order to avoid
 			// deadlocks between devices if another device attempts to update the line
@@ -1615,8 +1745,39 @@ unsigned int Z80::CalculateCELineStateMemoryTransparent(unsigned int location, c
 //----------------------------------------------------------------------------------------------------------------------
 // Savestate functions
 //----------------------------------------------------------------------------------------------------------------------
+void Z80::LoadStepTime(IHierarchicalStorageNode& node, ExecuteTime& stepTime)
+{
+	stepTime = ExecuteTime();
+	node.ExtractAttribute(L"AdditionalTime", stepTime.additionalTime);
+	std::list<IHierarchicalStorageNode*> childList = node.GetChildList();
+	for (std::list<IHierarchicalStorageNode*>::iterator i = childList.begin(); i != childList.end(); ++i)
+	{
+		if ((*i)->GetName() == L"MachineCycle")
+		{
+			stepTime.AddMachineCycle((*i)->ExtractData<unsigned int>());
+		}
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Z80::SaveStepTime(IHierarchicalStorageNode& node, const ExecuteTime& stepTime)
+{
+	node.CreateAttribute(L"AdditionalTime", stepTime.additionalTime);
+	for (unsigned int i = 0; i < stepTime.GetMachineCycleCount(); ++i)
+	{
+		node.CreateChild(L"MachineCycle", stepTime.GetMachineCycleLength(i));
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 void Z80::LoadState(IHierarchicalStorageNode& node)
 {
+	// Note that savestates from before we released the bus during an instruction don't contain
+	// these times.
+	_lastStepStartTime = 0;
+	_lastStepTime = ExecuteTime();
+	_interruptedStepTime = ExecuteTime();
+
 	std::list<IHierarchicalStorageNode*> childList = node.GetChildList();
 	for (std::list<IHierarchicalStorageNode*>::iterator i = childList.begin(); i != childList.end(); ++i)
 	{
@@ -1657,6 +1818,15 @@ void Z80::LoadState(IHierarchicalStorageNode& node)
 				else if (registerName == L"INTLineState")			_intLineState = (*i)->ExtractData<bool>();
 				else if (registerName == L"NMILineState")			_nmiLineState = (*i)->ExtractData<bool>();
 			}
+		}
+		else if ((*i)->GetName() == L"LastStepTime")
+		{
+			(*i)->ExtractAttribute(L"StartTime", _lastStepStartTime);
+			LoadStepTime(*(*i), _lastStepTime);
+		}
+		else if ((*i)->GetName() == L"InterruptedStepTime")
+		{
+			LoadStepTime(*(*i), _interruptedStepTime);
 		}
 		// Restore the lineAccessBuffer state
 		else if ((*i)->GetName() == L"LineAccessBuffer")
@@ -1772,6 +1942,12 @@ void Z80::SaveState(IHierarchicalStorageNode& node) const
 	node.CreateChild(L"Register", _busackLineState).CreateAttribute(L"name", L"BusackLineState");
 	node.CreateChild(L"Register", _intLineState).CreateAttribute(L"name", L"INTLineState");
 	node.CreateChild(L"Register", _nmiLineState).CreateAttribute(L"name", L"NMILineState");
+
+	// Save the times of the current instruction
+	IHierarchicalStorageNode& lastStepTimeNode = node.CreateChild(L"LastStepTime");
+	lastStepTimeNode.CreateAttribute(L"StartTime", _lastStepStartTime);
+	SaveStepTime(lastStepTimeNode, _lastStepTime);
+	SaveStepTime(node.CreateChild(L"InterruptedStepTime"), _interruptedStepTime);
 
 	// Save the lineAccessBuffer state
 	if (_lineAccessPending)

@@ -32,7 +32,7 @@ public:
 		if (_target.Decode8BitRegister(data.GetDataSegment(3, 3)))
 		{
 			// INC r		00rrr100
-			AddExecuteCycleCount(4);
+			AddMachineCycles({4});
 		}
 		else
 		{
@@ -42,11 +42,11 @@ public:
 			_target.SetMode(EffectiveAddress::Mode::HLIndirect);
 			if (GetIndexState() == EffectiveAddress::IndexState::None)
 			{
-				AddExecuteCycleCount(11);
+				AddMachineCycles({4, 4, 3});
 			}
 			else
 			{
-				AddExecuteCycleCount(19);
+				AddMachineCycles({4, 3, 5, 4, 3});
 			}
 		}
 

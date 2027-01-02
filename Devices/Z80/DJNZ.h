@@ -33,7 +33,7 @@ public:
 		// DJNZ e		00010000 eeeeeeee
 		_source.SetMode(EffectiveAddress::Mode::B);
 		_target.BuildImmediateData(BITCOUNT_BYTE, location + GetInstructionSize(), cpu, transparent);
-		AddExecuteCycleCount(8);
+		AddMachineCycles({5, 3});
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset() || _target.UsesIndexOffset()));
 		AddInstructionSize(_source.ExtensionSize());
@@ -59,7 +59,7 @@ public:
 			additionalTime += _target.Read(cpu, location, offset);
 			newPC = location + GetInstructionSize();
 			newPC += Z80Word(offset.SignExtend(BITCOUNT_WORD));
-			additionalCycles.cycles = 5;
+			additionalCycles.AddMachineCycles({5});
 		}
 		else
 		{

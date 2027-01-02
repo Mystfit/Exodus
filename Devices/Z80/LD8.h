@@ -55,11 +55,11 @@ public:
 				_target.Decode8BitRegister(data.GetDataSegment(3, 3));
 				if (GetIndexState() == EffectiveAddress::IndexState::None)
 				{
-					AddExecuteCycleCount(7);
+					AddMachineCycles({4, 3});
 				}
 				else
 				{
-					AddExecuteCycleCount(15);
+					AddMachineCycles({4, 3, 5, 3});
 				}
 			}
 			else if (data.GetDataSegment(3, 3) == 6)
@@ -73,11 +73,11 @@ public:
 				_target.SetMode(EffectiveAddress::Mode::HLIndirect);
 				if (GetIndexState() == EffectiveAddress::IndexState::None)
 				{
-					AddExecuteCycleCount(7);
+					AddMachineCycles({4, 3});
 				}
 				else
 				{
-					AddExecuteCycleCount(15);
+					AddMachineCycles({4, 3, 5, 3});
 				}
 			}
 			else
@@ -87,7 +87,7 @@ public:
 				// LD r,r'		01rrrddd
 				_source.Decode8BitRegister(data.GetDataSegment(0, 3));
 				_target.Decode8BitRegister(data.GetDataSegment(3, 3));
-				AddExecuteCycleCount(4);
+				AddMachineCycles({4});
 			}
 		}
 		else
@@ -97,42 +97,42 @@ public:
 				// LD A,(BC)		00001010
 				_source.SetMode(EffectiveAddress::Mode::BCIndirect);
 				_target.SetMode(EffectiveAddress::Mode::A);
-				AddExecuteCycleCount(7);
+				AddMachineCycles({4, 3});
 			}
 			else if (data == 0x1A)
 			{
 				// LD A,(DE)		00011010
 				_source.SetMode(EffectiveAddress::Mode::DEIndirect);
 				_target.SetMode(EffectiveAddress::Mode::A);
-				AddExecuteCycleCount(7);
+				AddMachineCycles({4, 3});
 			}
 			else if (data == 0x3A)
 			{
 				// LD A,(nn)		00111010 nnnnnnnn nnnnnnnn
 				_source.BuildAbsoluteAddress(location + GetInstructionSize(), cpu, transparent);
 				_target.SetMode(EffectiveAddress::Mode::A);
-				AddExecuteCycleCount(13);
+				AddMachineCycles({4, 3, 3, 3});
 			}
 			else if (data == 0x02)
 			{
 				// LD (BC),A		00000010
 				_source.SetMode(EffectiveAddress::Mode::A);
 				_target.SetMode(EffectiveAddress::Mode::BCIndirect);
-				AddExecuteCycleCount(7);
+				AddMachineCycles({4, 3});
 			}
 			else if (data == 0x12)
 			{
 				// LD (DE),A		00010010
 				_source.SetMode(EffectiveAddress::Mode::A);
 				_target.SetMode(EffectiveAddress::Mode::DEIndirect);
-				AddExecuteCycleCount(7);
+				AddMachineCycles({4, 3});
 			}
 			else if (data == 0x32)
 			{
 				// LD (nn),A		00110010 nnnnnnnn nnnnnnnn
 				_source.SetMode(EffectiveAddress::Mode::A);
 				_target.BuildAbsoluteAddress(location + GetInstructionSize(), cpu, transparent);
-				AddExecuteCycleCount(13);
+				AddMachineCycles({4, 3, 3, 3});
 			}
 			else if (data == 0x36)
 			{
@@ -143,11 +143,11 @@ public:
 				_source.BuildImmediateData(BITCOUNT_BYTE, location + GetInstructionSize() + GetIndexOffsetSize(_target.UsesIndexOffset()), cpu, transparent);
 				if (GetIndexState() == EffectiveAddress::IndexState::None)
 				{
-					AddExecuteCycleCount(10);
+					AddMachineCycles({4, 3, 3});
 				}
 				else
 				{
-					AddExecuteCycleCount(15);
+					AddMachineCycles({4, 3, 5, 3});
 				}
 			}
 			else
@@ -155,7 +155,7 @@ public:
 				// LD r,n		00rrr110 nnnnnnnn
 				_source.BuildImmediateData(BITCOUNT_BYTE, location + GetInstructionSize(), cpu, transparent);
 				_target.Decode8BitRegister(data.GetDataSegment(3, 3));
-				AddExecuteCycleCount(7);
+				AddMachineCycles({4, 3});
 			}
 		}
 

@@ -37,7 +37,7 @@ public:
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset() || _target.UsesIndexOffset()));
 		AddInstructionSize(_source.ExtensionSize());
 		AddInstructionSize(_target.ExtensionSize());
-		AddExecuteCycleCount(11);
+		AddMachineCycles({4, 4, 3});
 	}
 
 	virtual ExecuteTime Z80Execute(Z80* cpu, const Z80Word& location) const

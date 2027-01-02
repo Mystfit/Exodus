@@ -33,7 +33,7 @@ public:
 		// RRD		11101101 01100111
 		_hl.SetMode(EffectiveAddress::Mode::HLIndirect);
 		_a.SetMode(EffectiveAddress::Mode::A);
-		AddExecuteCycleCount(14);
+		AddMachineCycles({4, 3, 4, 3});
 
 		AddInstructionSize(GetIndexOffsetSize(_hl.UsesIndexOffset() || _a.UsesIndexOffset()));
 		AddInstructionSize(_hl.ExtensionSize());

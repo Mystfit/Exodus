@@ -33,7 +33,7 @@ public:
 		// LDI		11101101 10100000
 		_source.SetMode(EffectiveAddress::Mode::HLPostInc);
 		_target.SetMode(EffectiveAddress::Mode::DEPostInc);
-		AddExecuteCycleCount(12);
+		AddMachineCycles({4, 3, 5});
 
 		AddInstructionSize(GetIndexOffsetSize(_source.UsesIndexOffset() || _target.UsesIndexOffset()));
 		AddInstructionSize(_source.ExtensionSize());

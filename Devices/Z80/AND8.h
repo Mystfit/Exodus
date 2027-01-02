@@ -37,13 +37,13 @@ public:
 		if (_source.Decode8BitRegister(data.GetDataSegment(0, 3)))
 		{
 			// AND A,r		10100rrr
-			AddExecuteCycleCount(4);
+			AddMachineCycles({4});
 		}
 		else if (data.GetBit(6))
 		{
 			// AND A,n		11100110
 			_source.BuildImmediateData(BITCOUNT_BYTE, location + GetInstructionSize(), cpu, transparent);
-			AddExecuteCycleCount(7);
+			AddMachineCycles({4, 3});
 		}
 		else
 		{
@@ -53,11 +53,11 @@ public:
 			_source.SetMode(EffectiveAddress::Mode::HLIndirect);
 			if (GetIndexState() == EffectiveAddress::IndexState::None)
 			{
-				AddExecuteCycleCount(7);
+				AddMachineCycles({4, 3});
 			}
 			else
 			{
-				AddExecuteCycleCount(15);
+				AddMachineCycles({4, 3, 5, 3});
 			}
 		}
 

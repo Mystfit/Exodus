@@ -28,7 +28,7 @@ public:
 	virtual void Z80Decode(Z80* cpu, const Z80Word& location, const Z80Byte& data, bool transparent)
 	{
 		_source.SetMode(EffectiveAddress::Mode::SPPostInc);
-		AddExecuteCycleCount(10);
+		AddMachineCycles({4, 3, 3});
 	}
 
 	virtual ExecuteTime Z80Execute(Z80* cpu, const Z80Word& location) const
