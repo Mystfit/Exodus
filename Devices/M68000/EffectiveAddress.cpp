@@ -71,6 +71,34 @@ const ExecuteTime EffectiveAddress::ExecuteTime32[] = {
 //----------------------------------------------------------------------------------------------------------------------
 // Decode functions
 //----------------------------------------------------------------------------------------------------------------------
+void EffectiveAddress::DecodeAddressMode(unsigned int reg, unsigned int mode, Bitcount size, const M68000Long& location)
+{
+	// This determines the address mode without reading the extension words, for instructions
+	// which need to read them at a later time.
+	static const Mode registerModes[] = {
+		Mode::DataRegDirect,           // 000
+		Mode::AddRegDirect,            // 001
+		Mode::AddRegIndirect,          // 010
+		Mode::AddRegIndirectPostInc,   // 011
+		Mode::AddRegIndirectPreDec,    // 100
+		Mode::AddRegIndirectDisplace,  // 101
+		Mode::AddRegIndirectIndex8Bit, // 110
+	};
+	static const Mode otherModes[] = {
+		Mode::ABSWord,                 // 111 000
+		Mode::ABSLong,                 // 111 001
+		Mode::PCIndirectDisplace,      // 111 010
+		Mode::PCIndirectIndex8Bit,     // 111 011
+		Mode::Immediate,               // 111 100
+	};
+	static const unsigned int otherModeNumber = 7;
+	_size = size;
+	_savedPC = location;
+	_reg = reg;
+	_mode = (mode == otherModeNumber)? otherModes[reg]: registerModes[mode];
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 void EffectiveAddress::Decode(unsigned int reg, unsigned int mode, Bitcount size, const M68000Long& location, M68000* cpu, bool transparent, const M68000Word& instructionRegister)
 {
 	_savedPC = location;
@@ -228,9 +256,42 @@ bool EffectiveAddress::GetAddressDisplacementTargetNoIndex(M68000* cpu, Data& ad
 //----------------------------------------------------------------------------------------------------------------------
 // Data transfer
 //----------------------------------------------------------------------------------------------------------------------
-double EffectiveAddress::Read(M68000* cpu, Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress, bool rmwCycleFirstOperation) const
+void EffectiveAddress::AddAddressCalculationTime(M68000* cpu) const
+{
+	static const unsigned int addressCalculationTime = 2;
+	if ((_mode == Mode::AddRegIndirectPreDec) || UsesIndexRegister())
+	{
+		cpu->AddBusIdleTime(addressCalculationTime);
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void EffectiveAddress::PrepareToRead(M68000* cpu, bool addressAlreadyCalculated) const
+{
+	// Operands which aren't in memory don't need a bus cycle
+	if (!IsInMemory())
+	{
+		return;
+	}
+
+	// The last extension word is replaced after an address with an index register has been
+	// calculated, but before an address register is pre-decremented.
+	if (!UsesIndexRegister())
+	{
+		cpu->CompleteExtensionWordFetch();
+	}
+	if (!addressAlreadyCalculated)
+	{
+		AddAddressCalculationTime(cpu);
+	}
+	cpu->CompleteExtensionWordFetch();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+double EffectiveAddress::Read(M68000* cpu, Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress, bool rmwCycleFirstOperation, bool addressAlreadyCalculated) const
 {
 	double additionalTime = 0;
+	PrepareToRead(cpu, addressAlreadyCalculated);
 	switch (_mode)
 	{
 	default:
@@ -394,7 +455,22 @@ double EffectiveAddress::Read(M68000* cpu, Data& target, const M68000Word& instr
 //----------------------------------------------------------------------------------------------------------------------
 double EffectiveAddress::Write(M68000* cpu, const Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress, bool rmwCycleFirstOperation, bool dataUnmodifiedFromMemoryRead, unsigned int sourceMemoryAddress, unsigned int sourceMemorySize) const
 {
+	// Most instructions prefetch the next instruction before they write their result to memory
+	if (IsInMemory())
+	{
+		cpu->PrefetchNextInstruction();
+	}
+	return WriteBeforePrefetch(cpu, target, instructionRegister, rmwCycleInProgress, rmwCycleFirstOperation, dataUnmodifiedFromMemoryRead, sourceMemoryAddress, sourceMemorySize);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+double EffectiveAddress::WriteBeforePrefetch(M68000* cpu, const Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress, bool rmwCycleFirstOperation, bool dataUnmodifiedFromMemoryRead, unsigned int sourceMemoryAddress, unsigned int sourceMemorySize) const
+{
 	double additionalTime = 0;
+	if (IsInMemory())
+	{
+		cpu->CompleteExtensionWordFetch();
+	}
 	switch (_mode)
 	{
 	default:
@@ -515,17 +591,19 @@ double EffectiveAddress::Write(M68000* cpu, const Data& target, const M68000Word
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-double EffectiveAddress::ReadWithoutAdjustingAddress(M68000* cpu, Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress, bool rmwCycleFirstOperation) const
+double EffectiveAddress::ReadWithoutAdjustingAddress(M68000* cpu, Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress, bool rmwCycleFirstOperation, bool addressAlreadyCalculated) const
 {
 	double additionalTime = 0;
 	if (_mode == Mode::AddRegIndirectPostInc)
 	{
+		PrepareToRead(cpu, addressAlreadyCalculated);
 		M68000Long address;
 		cpu->GetA(_reg, address);
 		additionalTime = cpu->ReadMemory(address, target, cpu->GetFunctionCode(false), _savedPC, true, instructionRegister, rmwCycleInProgress, rmwCycleFirstOperation);
 	}
 	else if (_mode == Mode::AddRegIndirectPreDec)
 	{
+		PrepareToRead(cpu, addressAlreadyCalculated);
 		M68000Long address;
 		cpu->GetA(_reg, address);
 		// Adjust the address register. We've got a little bit of code here to prevent
@@ -542,7 +620,7 @@ double EffectiveAddress::ReadWithoutAdjustingAddress(M68000* cpu, Data& target, 
 	}
 	else
 	{
-		additionalTime = Read(cpu, target, instructionRegister, rmwCycleInProgress, rmwCycleFirstOperation);
+		additionalTime = Read(cpu, target, instructionRegister, rmwCycleInProgress, rmwCycleFirstOperation, addressAlreadyCalculated);
 	}
 	return additionalTime;
 }

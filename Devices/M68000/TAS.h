@@ -102,7 +102,12 @@ public:
 		additionalTime += _target.ReadWithoutAdjustingAddress(cpu, op1, GetInstructionRegister(), true, true);
 		result = op1;
 		result.SetBit(result.GetBitCount() - 1, true);
-		additionalTime += _target.Write(cpu, result, GetInstructionRegister(), true, false);
+		if (_target.IsInMemory())
+		{
+			static const unsigned int modifyTime = 2;
+			cpu->AddBusIdleTime(modifyTime);
+		}
+		additionalTime += _target.WriteBeforePrefetch(cpu, result, GetInstructionRegister(), true, false);
 
 		// Set the flag results
 		cpu->SetN(op1.Negative());

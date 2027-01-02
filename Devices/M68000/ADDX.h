@@ -84,9 +84,19 @@ public:
 
 		// Perform the operation
 		additionalTime += _source.Read(cpu, op1, GetInstructionRegister());
-		additionalTime += _target.ReadWithoutAdjustingAddress(cpu, op2, GetInstructionRegister());
+		additionalTime += _target.ReadWithoutAdjustingAddress(cpu, op2, GetInstructionRegister(), false, false, true);
 		result = op2 + op1 + cpu->GetX();
-		additionalTime += _target.Write(cpu, result, GetInstructionRegister());
+		if ((_size == BITCOUNT_LONG) && _target.IsInMemory())
+		{
+			// The lower word is written first, and the next instruction is prefetched before
+			// the upper word is written.
+			additionalTime += _target.WriteBeforePrefetch(cpu, M68000Word(result.GetLowerBits(BITCOUNT_WORD)), GetInstructionRegister());
+			additionalTime += _target.Write(cpu, M68000Word(result.GetUpperBits(BITCOUNT_WORD)), GetInstructionRegister());
+		}
+		else
+		{
+			additionalTime += _target.Write(cpu, result, GetInstructionRegister());
+		}
 
 		// Set the flag results
 		bool carry = (op1.MSB() && op2.MSB()) || (!result.MSB() && (op1.MSB() || op2.MSB())) ;

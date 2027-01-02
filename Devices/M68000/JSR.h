@@ -103,7 +103,13 @@ public:
 
 		// Perform the operation
 		_source.GetAddress(cpu, address);
-		additionalTime += _target.Write(cpu, M68000Long(location + GetInstructionSize()), GetInstructionRegister());
+
+		// The return address is written after the first word is read from the new location,
+		// and before the second. The instruction ends with these bus cycles.
+		static const unsigned int lastBusCycleCount = 4;
+		cpu->AdvanceBusTimeTo(GetExecuteCycleCount().cycles - (lastBusCycleCount * M68000::BusCycleLength));
+		cpu->PrefetchBranchTarget(address);
+		additionalTime += _target.WriteBeforePrefetch(cpu, M68000Long(location + GetInstructionSize()), GetInstructionRegister());
 		cpu->PushCallStack(cpu->GetPC().GetData(), address.GetData(), (location + GetInstructionSize()).GetData(), L"JSR");
 		cpu->SetPC(address);
 

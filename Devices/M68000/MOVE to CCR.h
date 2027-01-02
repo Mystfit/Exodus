@@ -48,6 +48,8 @@ public:
 
 		// Perform the operation
 		additionalTime += _source.Read(cpu, result, GetInstructionRegister());
+		static const unsigned int operationTime = 4;
+		cpu->RestartPrefetch(location + GetInstructionSize(), operationTime);
 		cpu->SetCCR(M68000Byte(result.Convert(BITCOUNT_BYTE)));
 
 		// Adjust the PC and return the execution time

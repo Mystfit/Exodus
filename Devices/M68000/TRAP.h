@@ -49,7 +49,8 @@ public:
 		if (!cpu->ExceptionDisabled(exceptionNo))
 		{
 			cpu->SetPC(location + GetInstructionSize());
-			cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR());
+			cpu->AddBusIdleTime(M68000::ExceptionIdleTime);
+			cpu->AddPendingAccessTime(cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR()));
 			exceptionTime = cpu->ProcessException(exceptionNo);
 		}
 

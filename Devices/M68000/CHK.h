@@ -73,7 +73,9 @@ public:
 			if (!cpu->ExceptionDisabled(M68000::Exceptions::CHKInstruction))
 			{
 				cpu->SetN(true);
-				cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR());
+				static const unsigned int lowerBoundTestTime = 10;
+				cpu->AddBusIdleTime(lowerBoundTestTime);
+				cpu->AddPendingAccessTime(cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR()));
 				exceptionTime = cpu->ProcessException(M68000::Exceptions::CHKInstruction);
 			}
 		}
@@ -82,12 +84,16 @@ public:
 			if (!cpu->ExceptionDisabled(M68000::Exceptions::CHKInstruction))
 			{
 				cpu->SetN(false);
-				cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR());
+				static const unsigned int upperBoundTestTime = 8;
+				cpu->AddBusIdleTime(upperBoundTestTime);
+				cpu->AddPendingAccessTime(cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR()));
 				exceptionTime = cpu->ProcessException(M68000::Exceptions::CHKInstruction);
 			}
 		}
 		else
 		{
+			static const unsigned int boundsTestTime = 6;
+			cpu->AddBusIdleTime(boundsTestTime);
 			//##TODO## N is officially undefined here. Run some tests to determine its
 			// real behaviour.
 		}

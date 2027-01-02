@@ -52,7 +52,7 @@ public:
 
 		// Read _source register, and write it to the stack
 		additionalTime += _source.Read(cpu, currentReg, GetInstructionRegister());
-		additionalTime += _target.Write(cpu, currentReg, GetInstructionRegister());
+		additionalTime += _target.WriteBeforePrefetch(cpu, currentReg, GetInstructionRegister());
 
 		// Write stack address into _source register
 		additionalTime += _stackPointer.Read(cpu, currentStack, GetInstructionRegister());

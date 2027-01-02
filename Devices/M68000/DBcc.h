@@ -70,7 +70,14 @@ public:
 			else
 			{
 				// The counter has overflowed. Continue execution at the next instruction.
+				// Note that the first word at the branch location has been read at this point.
+				static const unsigned int addressCalculationTime = 2;
+				M68000Word offset;
+				additionalTime += _target.Read(cpu, offset, GetInstructionRegister());
 				newPC = location + GetInstructionSize();
+				cpu->AddBusIdleTime(addressCalculationTime);
+				cpu->PrefetchBranchTarget(_target.GetSavedPC() + M68000Long(offset.SignExtend(BITCOUNT_LONG)));
+				cpu->RestartPrefetch(newPC, 0);
 				additionalCycles.Set(14, 3, 0);
 			}
 		}
@@ -79,6 +86,8 @@ public:
 			// If the condition is true, skip the branch, and continue execution at the
 			// next instruction.
 			newPC = location + GetInstructionSize();
+			static const unsigned int branchNotTakenIdleTime = 4;
+			cpu->AddBusIdleTime(branchNotTakenIdleTime);
 			additionalCycles.Set(12, 2, 0);
 		}
 		cpu->SetPC(newPC);

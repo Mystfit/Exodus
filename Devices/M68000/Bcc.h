@@ -80,6 +80,8 @@ public:
 			// If the condition is false, skip the branch, and continue execution at the
 			// next instruction.
 			newPC = location + GetInstructionSize();
+			static const unsigned int branchNotTakenIdleTime = 4;
+			cpu->AddBusIdleTime(branchNotTakenIdleTime);
 			if (_size == BITCOUNT_BYTE)
 			{
 				additionalCycles.Set(8, 1, 0);

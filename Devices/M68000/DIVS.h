@@ -74,7 +74,9 @@ public:
 			else
 			{
 				cpu->SetPC(location + GetInstructionSize());
-				cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR());
+				static const unsigned int zeroTestTime = 8;
+				cpu->AddBusIdleTime(zeroTestTime);
+				additionalTime += cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR());
 				return GetExecuteCycleCount(additionalTime) + cpu->ProcessException(M68000::Exceptions::ZeroDivide);
 			}
 		}
@@ -136,6 +138,9 @@ public:
 			cpu->SetV(true);
 			cpu->SetC(false);
 		}
+
+		// The next instruction is prefetched when the division is complete
+		cpu->AdvanceBusTimeTo(GetExecuteCycleCount().cycles - M68000::BusCycleLength);
 
 		// Adjust the PC and return the execution time
 		cpu->SetPC(location + GetInstructionSize());
