@@ -83,7 +83,9 @@ private:
 	void ApplyLineStateChange(LineID targetLine, const Data& lineData, double accessTime);
 	void ApplyPendingLineStateChanges(double accessTime);
 	void ApplyPendingLineStateChangesBeforeAccess(IDeviceContext* caller, double accessTime);
+	void UpdateM68KBusOwner(bool busGranted, double accessTime);
 	bool GetZ80BusGrantLineStateAtTime(double accessTime) const;
+	bool GetPendingLineStateAtTime(LineID targetLine, bool currentLineState, double accessTime) const;
 	bool AdvanceUntilPendingLineStateChangeApplied(IDeviceContext* caller, double accessTime, unsigned int accessContext, LineID targetLine, Data targetLineState, double& lineStateReachedTime);
 
 private:
@@ -163,6 +165,8 @@ private:
 	bool _bm68kBusRequestLineState;
 	volatile bool _m68kBusGrantLineState;
 	bool _bm68kBusGrantLineState;
+	bool _vdpControlsM68KBus;
+	bool _bvdpControlsM68KBus;
 	volatile bool _vresLineState;
 	bool _bvresLineState;
 	volatile bool _haltLineState;

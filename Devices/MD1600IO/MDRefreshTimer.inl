@@ -62,6 +62,18 @@ void MDRefreshTimer::NotifyCPUSpaceCycle(double accessTime)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+void MDRefreshTimer::NotifyVDPReleasedBus(double releaseTime)
+{
+	// Drop any cartridge refresh which was requested while the VDP controlled the bus, so that it
+	// doesn't delay the next access. A request made in the last clock cycle before the release
+	// isn't dropped.
+	if (_clockPeriod > 0.0)
+	{
+		GetCartridgeDelayInClockCycles(false, releaseTime - _clockPeriod);
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // Timing functions
 //----------------------------------------------------------------------------------------------------------------------
 double MDRefreshTimer::GetCartridgeDelayInClockCycles(bool cartridgeAccessed, double busCycleStart)

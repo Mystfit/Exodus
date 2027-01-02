@@ -78,6 +78,7 @@ void MDBusArbiter::Initialize()
 	_z80BusResetLineState = true;
 	_m68kBusRequestLineState = false;
 	_m68kBusGrantLineState = false;
+	_vdpControlsM68KBus = false;
 	_vresLineState = false;
 	_haltLineState = false;
 	_sresLineState = false;
@@ -179,6 +180,7 @@ void MDBusArbiter::ExecuteRollback()
 	_z80BusResetLineState = _bz80BusResetLineState;
 	_m68kBusRequestLineState = _bm68kBusRequestLineState;
 	_m68kBusGrantLineState = _bm68kBusGrantLineState;
+	_vdpControlsM68KBus = _bvdpControlsM68KBus;
 	_vresLineState = _bvresLineState;
 	_haltLineState = _bhaltLineState;
 	_sresLineState = _bsresLineState;
@@ -215,6 +217,7 @@ void MDBusArbiter::ExecuteCommit()
 	_bz80BusResetLineState = _z80BusResetLineState;
 	_bm68kBusRequestLineState = _m68kBusRequestLineState;
 	_bm68kBusGrantLineState = _m68kBusGrantLineState;
+	_bvdpControlsM68KBus = _vdpControlsM68KBus;
 	_bvresLineState = _vresLineState;
 	_bhaltLineState = _haltLineState;
 	_bsresLineState = _sresLineState;
@@ -1343,6 +1346,12 @@ void MDBusArbiter::SetLineState(unsigned int targetLine, const Data& lineData, I
 		return;}
 	}
 
+	// If the M68000 is granting or reclaiming the bus, update the current owner of the bus.
+	if ((LineID)targetLine == LineID::BG)
+	{
+		UpdateM68KBusOwner(lineData.NonZero(), accessTime);
+	}
+
 	// Insert the line access into the buffer. Note that entries in the buffer are sorted
 	// by access time from lowest to highest.
 	std::list<LineAccess>::reverse_iterator i = _lineAccessBuffer.rbegin();
@@ -1521,6 +1530,25 @@ void MDBusArbiter::ApplyPendingLineStateChangesBeforeAccess(IDeviceContext* call
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+void MDBusArbiter::UpdateM68KBusOwner(bool busGranted, double accessTime)
+{
+	// Only the VDP drives the BR line as an input to this device. If we requested the bus
+	// ourselves on behalf of the Z80, the line isn't asserted here.
+	if (busGranted)
+	{
+		_vdpControlsM68KBus = GetPendingLineStateAtTime(LineID::BR, _m68kBusRequestLineState, accessTime);
+	}
+	else if (_vdpControlsM68KBus)
+	{
+		// Note that we use the BG line to detect when the VDP releases the bus, because the
+		// M68000 always negates it before its next access. The VDP negates BR from another
+		// thread, so the M68000 could respond to it before we're notified.
+		_refreshTimer.NotifyVDPReleasedBus(accessTime);
+		_vdpControlsM68KBus = false;
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 bool MDBusArbiter::GetZ80BusGrantLineStateAtTime(double accessTime) const
 {
 	// Return the state of the ZBAK line at the exact time of an access by the M68000, even if
@@ -1528,19 +1556,27 @@ bool MDBusArbiter::GetZ80BusGrantLineStateAtTime(double accessTime) const
 	// can't do this for all lines, but it's safe for this one. The Z80 only changes ZBAK in
 	// response to a change the M68000 made to ZBR in a previous step, and as both processors
 	// share this device, the Z80 has already responded before the M68000 begins its next step.
-	bool lineState = _z80BusGrantLineState;
-	if (_lineAccessPending)
+	if (!_lineAccessPending)
 	{
-		std::unique_lock<std::mutex> lock(_lineMutex);
-		std::list<LineAccess>::const_iterator i = _lineAccessBuffer.begin();
-		while ((i != _lineAccessBuffer.end()) && (i->accessTime <= accessTime))
+		return _z80BusGrantLineState;
+	}
+	std::unique_lock<std::mutex> lock(_lineMutex);
+	return GetPendingLineStateAtTime(LineID::ZBAK, _z80BusGrantLineState, accessTime);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool MDBusArbiter::GetPendingLineStateAtTime(LineID targetLine, bool currentLineState, double accessTime) const
+{
+	// Note that the caller needs to hold a lock on lineMutex
+	bool lineState = currentLineState;
+	std::list<LineAccess>::const_iterator i = _lineAccessBuffer.begin();
+	while ((i != _lineAccessBuffer.end()) && (i->accessTime <= accessTime))
+	{
+		if (i->lineID == targetLine)
 		{
-			if (i->lineID == LineID::ZBAK)
-			{
-				lineState = i->state.NonZero();
-			}
-			++i;
+			lineState = i->state.NonZero();
 		}
+		++i;
 	}
 	return lineState;
 }
@@ -1725,6 +1761,10 @@ void MDBusArbiter::LoadState(IHierarchicalStorageNode& node)
 		{
 			_m68kBusGrantLineState = (*i)->ExtractData<bool>();
 		}
+		else if ((*i)->GetName() == L"VDPControlsM68KBus")
+		{
+			_vdpControlsM68KBus = (*i)->ExtractData<bool>();
+		}
 		else if ((*i)->GetName() == L"VRESLineState")
 		{
 			_vresLineState = (*i)->ExtractData<bool>();
@@ -1813,6 +1853,7 @@ void MDBusArbiter::SaveState(IHierarchicalStorageNode& node) const
 	node.CreateChild(L"Z80BusResetLineState", _z80BusResetLineState);
 	node.CreateChild(L"M68KBusRequestLineState", _m68kBusRequestLineState);
 	node.CreateChild(L"M68KBusGrantLineState", _m68kBusGrantLineState);
+	node.CreateChild(L"VDPControlsM68KBus", _vdpControlsM68KBus);
 	node.CreateChild(L"VRESLineState", _vresLineState);
 	node.CreateChild(L"HALTLineState", _haltLineState);
 	node.CreateChild(L"SRESLineState", _sresLineState);
