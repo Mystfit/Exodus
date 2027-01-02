@@ -375,7 +375,8 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
       of an instruction at the time it started. It's steady now that each access has its own time.
 - [x] **Delay the 68000 when memory is refreshed.** The bus arbiter has a timer for the cartridge and one for work RAM, and delays the 68000
       with its DTACK line. The rules match four recordings from a real console. The 68000 is 2.1% slower in Sonic 3, and
-      measurements on a console were 1.5 to 3.7%. Still unknown: how refresh behaves during DMA, and on other models of the console.
+      measurements on a console were 1.5 to 3.7%. Still unknown: how work RAM refresh
+      behaves during DMA, and how all of this is on other models of the console.
       The emulator is about 5% slower. This changes the timing of every game on all platforms.
 - [x] **Fix three errors in the timing of the 68000.** The delays were lost when it read extension words and exception vectors. `TST` didn't
       count the time to read its operand. Acknowledging an interrupt takes 9 to 18 clocks, because it waits for the E clock, instead of 4. A
@@ -408,8 +409,12 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
       The last cause was the refresh of the cartridge. It's requested every 128 clocks, and performed with the next access to any address. That
       access is delayed by 2 clocks if it's to the cartridge. Without an access, the refresh waits for up to 16 clocks. We used 4, which was a guess.
       The rule comes from the circuit of the bus arbiter, as traced for Nuked MD. Three more recordings from the same page confirm it, up to 13 clocks.
-- [ ] The circuit suggests that a cartridge refresh is dropped if it's requested during a DMA. No recording shows it. It affects the first access
-      after a DMA by 2 clocks at most.
+- [x] **Drop a cartridge refresh which is requested during a DMA.** This comes from the traced circuit, and a simulation of it with Nuked MD. No
+      recording from a console shows it. It affects the first access after a DMA by 2 clocks at most.
+- [ ] In the same simulation, work RAM is refreshed after 131 clocks without an access and takes 5, instead of our 133 and 3. We don't know why yet,
+      and the one recording which could show it fits both.
+- [ ] Loading a save state reads `LastTimesliceLength` as a `bool` instead of a time, in `MDBusArbiter.cpp` and `A10000.cpp`.
+- [ ] One or two stray dots still appear at the right in Sonic 3, very rarely, while jumping in and out of the water.
 - [ ] The Z80 doesn't implement `IN`, `OUT` and several undocumented instructions. Delays from the memory are counted in the last machine cycle of
       an instruction, which is wrong for ones like `LDI`. While it's halted, it responds after 1 clock instead of 4.
 - [ ] A Z80 write to the 68000 bus during a DMA can still cause a rollback. Titan Overdrive 2 had 20 to 40 with only the new instruction times, and

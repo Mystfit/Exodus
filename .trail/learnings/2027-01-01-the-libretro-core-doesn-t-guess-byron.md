@@ -3,7 +3,7 @@ title: "The libretro core doesn't guess what the frontend is doing with the mous
 author: Byron
 date: 2027-01-01
 branch: linux-support
-cost: { minutes: 809, tokens: 4089337 }
+cost: { minutes: 841, tokens: 4288101 }
 id: l-0a9b4530
 scope: repo
 status: active
@@ -69,6 +69,8 @@ In the code: `Devices/Z80/Z80.cpp` (`ApplyLineStateChange` grants BUSREQ at the 
 - The Z80 posts its bus grant as soon as it gets the request, if that falls in an instruction it has already run. Waiting for its next step is too late, because the 68000 may have polled by then.
 - The arbiter looks up only the Z80 grant line at the exact time of a 68000 access. The other lines stay at the start of the instruction, because the VDP drives them from another thread and the result would depend on thread timing.
 - A cartridge refresh is requested every 128 clocks, waits up to 16 for the next access to any address, and delays it by 2 only if it's to the cartridge. This comes from the traced circuit of the bus arbiter, and is the only rule which fits all four console recordings.
+- A cartridge refresh request is dropped while the VDP controls the bus, because the traced circuit and a simulation of it both do this. No console recording covers it.
+- The end of a DMA is taken from the bus grant of the 68000, because it's set by the thread of the 68000 before its next access. The VDP releases its request from another thread, so the order could differ between runs.
 
 ## Tried and ruled out
 - Comparing held keys with key events to find out if Game Focus is on. RetroArch always sends the event for releasing a key, so the first version stayed on after Game Focus was turned off. A second version worked with Scroll Lock, but not with another key or with "Auto Enable Game Focus".
@@ -95,6 +97,7 @@ In the code: `Devices/Z80/Z80.cpp` (`ApplyLineStateChange` grants BUSREQ at the 
 - Keeping the old instruction totals: bytes with a CB or ED prefix were 4 clocks short, so machine cycles couldn't add up.
 - Limits of 4 and 6 clocks: one recording has a refresh which waited 13. A limit of 6 removed the dots in Sonic 3 as well, so a clean picture doesn't prove a rule.
 - A longer limit where only cartridge accesses count: it delays accesses which weren't delayed on the console, because another access had already taken the refresh.
+- Dropping the request when the VDP releases its bus request line: the 68000 could make its next access before the arbiter is told.
 
 ## Watch out
 - RetroArch keeps F2, F3 and its other keys unless Game Focus is on, so Shift+F3 shows its FPS counter instead of running one frame. That isn't a bug in the core.
@@ -124,3 +127,6 @@ In the code: `CompleteStep` and `AcknowledgeBusRequestDuringLastStep` in `Device
 - Nuked MD is GPL. Use it to understand the hardware, and never copy its code.
 
 In the code: `GetCartridgeDelayInClockCycles` and `CartridgeLatestRefreshTime` in `Devices/MD1600IO/MDRefreshTimer.inl` and `MDRefreshTimer.h`.
+- Nuked MD isn't a console. It and our rule come from the same circuit, so a match only shows that we read the circuit correctly.
+
+In the code: `UpdateM68KBusOwner` in `Devices/MD1600IO/MDBusArbiter.cpp` and `NotifyVDPReleasedBus` in `MDRefreshTimer.inl`.
