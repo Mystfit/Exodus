@@ -17,10 +17,11 @@
 // https://github.com/nukeykt/Nuked-MD
 // It agrees with all four captures which include the M68000 bus. In one of them, a refresh was
 // postponed for 13 clock cycles.
-//##TODO## Perform hardware tests to determine how the timers behave while the VDP owns the
-// bus. There are reports that refresh cycles occur more often during a DMA transfer, and the
-// circuit of the bus arbiter appears to drop a cartridge refresh which is requested during one,
-// without delaying the next access. We currently let the timers continue as usual.
+// The circuit also shows that a cartridge refresh is dropped if it's requested while the VDP
+// controls the bus. None of the captures cover this, but a simulation of the circuit confirms it.
+//##TODO## Perform hardware tests to determine how the timers behave while the VDP controls the
+// bus. There are reports that refresh cycles occur more often during a DMA transfer. We currently
+// let the timer for the work RAM continue as usual.
 //##TODO## Perform hardware tests on different models of the system. All the captures this is
 // based on were made on a single system.
 class MDRefreshTimer
@@ -45,6 +46,7 @@ public:
 	// Access functions
 	inline double GetAccessDelay(unsigned int location, double accessTime);
 	inline void NotifyCPUSpaceCycle(double accessTime);
+	inline void NotifyVDPReleasedBus(double releaseTime);
 
 private:
 	// Timing functions
@@ -56,7 +58,8 @@ private:
 	// Cartridge and expansion port region. A refresh is requested at a fixed interval, and is
 	// performed with the next bus cycle to any location. If that bus cycle accesses the
 	// cartridge, it's delayed. If there's no bus cycle until the latest refresh time, a refresh
-	// is performed on its own, and only delays an access which begins before it's finished.
+	// is performed on its own, and only delays an access which begins before it's finished. A
+	// request is dropped if the VDP controls the bus at the next clock cycle.
 	static const unsigned int CartridgeRegionEnd = 0x7FFFFF;
 	static const unsigned int CartridgeRefreshPeriod = 128;
 	static const unsigned int CartridgeLatestRefreshTime = 16;
