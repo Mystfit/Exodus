@@ -12,9 +12,15 @@
 // The delay for an access which occurs during a refresh that has already started isn't covered
 // by these captures. It's based on separate measurements by Eke, which are described here:
 // https://gendev.spritesmind.net/forum/viewtopic.php?t=1411
+// The time a cartridge refresh can be postponed comes from the circuit of the bus arbiter,
+// which was traced from photos of the chip for the Nuked MD project:
+// https://github.com/nukeykt/Nuked-MD
+// It agrees with all four captures which include the M68000 bus. In one of them, a refresh was
+// postponed for 13 clock cycles.
 //##TODO## Perform hardware tests to determine how the timers behave while the VDP owns the
-// bus. There are reports that refresh cycles occur more often during a DMA transfer. We
-// currently let the timers continue as usual.
+// bus. There are reports that refresh cycles occur more often during a DMA transfer, and the
+// circuit of the bus arbiter appears to drop a cartridge refresh which is requested during one,
+// without delaying the next access. We currently let the timers continue as usual.
 //##TODO## Perform hardware tests on different models of the system. All the captures this is
 // based on were made on a single system.
 class MDRefreshTimer
@@ -23,7 +29,7 @@ public:
 	// Structures
 	struct State
 	{
-		double cartridgeLastRefreshStart = 0.0;
+		double cartridgeLastRefreshRequest = 0.0;
 		double workRAMLastRefreshStart = 0.0;
 	};
 
@@ -38,21 +44,22 @@ public:
 
 	// Access functions
 	inline double GetAccessDelay(unsigned int location, double accessTime);
+	inline void NotifyCPUSpaceCycle(double accessTime);
 
 private:
 	// Timing functions
-	inline double GetCartridgeDelayInClockCycles(double busCycleStart);
+	inline double GetCartridgeDelayInClockCycles(bool cartridgeAccessed, double busCycleStart);
 	inline double GetWorkRAMDelayInClockCycles(double busCycleStart);
 	inline double GetClockCyclesSince(double startTime, double busCycleStart) const;
 
 private:
-	// The number of clock cycles in a bus cycle which isn't delayed
-	static const unsigned int BusCycleLength = 4;
-
-	// Cartridge and expansion port region. A refresh is performed at a fixed interval. If a bus
-	// cycle begins at the same time, it's delayed.
+	// Cartridge and expansion port region. A refresh is requested at a fixed interval, and is
+	// performed with the next bus cycle to any location. If that bus cycle accesses the
+	// cartridge, it's delayed. If there's no bus cycle until the latest refresh time, a refresh
+	// is performed on its own, and only delays an access which begins before it's finished.
 	static const unsigned int CartridgeRegionEnd = 0x7FFFFF;
 	static const unsigned int CartridgeRefreshPeriod = 128;
+	static const unsigned int CartridgeLatestRefreshTime = 16;
 	static const unsigned int CartridgeRefreshDelay = 2;
 
 	// Work RAM region. The interval starts again with each refresh. If the work RAM is accessed
