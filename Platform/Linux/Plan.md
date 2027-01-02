@@ -55,7 +55,7 @@ Measured on a Ryzen 5 7640U with the test program from this branch, unless state
 It uses nearly 3 processor cores and about 510MB of memory. With one core it still ran a game at 98 fps (measured once).
 
 **Accuracy.** All five test ROMs show the right effects: 512 colours from palette changes on every line, 164 with shadow/highlight,
-160 sprites, and direct color DMA. The stray dots from palette changes during active display appear too. One result is wrong; see stage 7.
+160 sprites, and direct color DMA. The stray dots from palette changes during active display appear too.
 
 **Test ROMs.** The owner has them in `test-roms/`, which isn't committed. Ask if it's missing.
 
@@ -371,9 +371,8 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
       - Direct color DMA drops to 40 fps until the competition for the palette is fixed.
       - Sonic 3 once reached the "invalid rollback timeslice" error in `ExecuteSystemStepInternal`. Find the cause first.
       - It changes `System` and the timed buffers, so discuss the design with the owner first.
-- [ ] **Direct color DMA isn't steady.** The picture moves 6 pixels sideways on every other frame. It's steady in BlastEm, and that's how
-      it's described on real consoles. The likely cause is that the processors are timed for each instruction, not each bus cycle, which
-      the author has described as a limitation. Confirm that before planning a fix, because the fix would be a large project.
+- [x] **Direct color DMA isn't steady.** The picture moved up to 8 pixels sideways between frames, because the 68000 made all the bus accesses
+      of an instruction at the time it started. It's steady now that each access has its own time.
 - [x] **Delay the 68000 when memory is refreshed.** The bus arbiter has a timer for the cartridge and one for work RAM, and delays the 68000
       with its DTACK line. The rules match all 923 bus cycles in a recording from a real console. The 68000 is 2.1% slower in Sonic 3, and
       measurements on a console were 1.5 to 3.7%. Still unknown: how refresh behaves during DMA, and on other models of the console.
@@ -384,23 +383,34 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
       a game's picture is wrong.
 - [x] **Limit the speed after every frame.** The system only waited after every second frame, so a 60Hz screen often showed 30 different
       pictures per second. It uses about 9% more processor time, because `PerformanceTimer` never sleeps if less than 15ms remain.
+- [x] **Give each bus access of the 68000 its own time.** This needed a real prefetch queue of two words, so the extra word after a taken
+      branch is gone as well. 99.2% of the accesses in the SingleStepTests data are at exactly the same time. The rest are in `CHK`, `DIVS`
+      and `DIVU`.
+- [x] **Sample the interrupt level before the end of an instruction.** A test ROM for this now gives the result of a real console.
 - [ ] **Stray dots in the picture at the water line in Sonic 3.** Its handler (`HInt3` in the public disassembly) writes three colors per line. At
-      the end of a line, the VDP accepts them at pixels 307 and 309, then twice where they're hidden, then at pixel 5 of the next line,
-      counting from the left border. One column in the left border is therefore correct, and the ones at 307 and 309 mean that the writes are
-      too early. In a state saved at the first water of Angel Island, each frame has this many there:
+      the end of a line, the VDP accepts them at pixels 307 and 309, then twice where they're hidden, then at pixel 5 of the next line, then
+      at pixel 21, counting from the left border. One column in the left border is therefore correct. Dots at 307 and 309 mean that the
+      writes are too early, and dots at 21 mean that they're too late. In a state saved at the first water of Angel Island, each frame has:
 
-      | Version | Dots at 307 and 309 |
-      | --- | --- |
-      | Before the refresh delays | 4.4 |
-      | With the refresh delays | 19.4 |
-      | With the three fixes above | 12.5 |
-      | With both changes below, in a rough experiment | 0.9, and 1.4 just inside the left edge |
+      | Version | Dots at 307 and 309 | Dots at 21 |
+      | --- | --- | --- |
+      | Before the refresh delays | 4.4 | |
+      | With the refresh delays | 19.4 | |
+      | With the three timing fixes | 12.5 | |
+      | With the bus access times and the interrupt sampling | 0.5 | 1.0 |
+      | With both changes below, in an experiment | 0.01 | 0 |
 
-      Both changes affect every game, so find the exact rules and agree on a design first:
-      - Take an interrupt one instruction later. On a real 68000 this depends on the instruction.
-      - Give each bus access of an instruction its own time. They all use the time at which the instruction starts.
-- [ ] The 68000 fetches one word too many after a taken branch, which it then discards. A real one doesn't. It has no effect on its speed, but
-      there are more accesses than fit in the time, so they can't be used to measure time.
+      Two causes are left. Find the exact rules, and agree on them first, because both affect every game:
+      - The Z80 only releases the bus at the end of an instruction. A real one does it at the end of a machine cycle. The handler asks for the
+        bus and then polls it. If the first poll fails, everything is about 30 clocks later. That's where the dots at pixel 21 come from.
+      - The refresh of the cartridge only delays an access which starts within 4 clocks. The recording from a real console doesn't show if that's
+        right, because its code never leaves the bus idle. The delay loop of the handler does. With a limit of 6 clocks, the handler gains 0.7
+        clocks per line instead of 1.7, and the dots at 307 and 309 disappear.
+- [ ] `Scc` and `MOVE from SR` don't read their target before they write to it, and `MOVEM` from memory doesn't read one word too many. Only the
+      time is added.
+- [ ] Some instructions take the wrong total time, compared with the SingleStepTests data: `EOR` to memory, `TRAP`, `MOVE from SR`, `CHK`, `DIVS`,
+      `DIVU`, and sometimes `BCHG`, `BCLR` and `BSET`. Some shifts and rotates, `CHK`, `DIVS`, `DIVU` and `MOVE from SR` also give different results.
+      That data was generated by an emulator, so check the differences against the manual.
 - [ ] Loading a state leaks about 460 bytes. `MarshalSupport` doesn't destroy the values of a `std::map` after moving them, in
       `System::LoadModuleRelationshipsNode`. It only matters for Rewind, where it's about 28KB per second while rewinding.
 - [ ] Memory: the VDP keeps detailed information about every pixel in three buffers of 512x512, for the debugger. Allow this to be turned off.
