@@ -165,6 +165,7 @@ private:
 	mutable double _z80BusResetLineStateChangeTimeLatch;
 	mutable double _m68kBusRequestLineStateChangeTimeLatch;
 	mutable double _m68kBusGrantLineStateChangeTimeLatch;
+	double _m68kBusGrantLineStateNegatedTime;
 };
 
 #include "MDBusArbiter.inl"
