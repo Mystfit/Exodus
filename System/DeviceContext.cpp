@@ -672,6 +672,15 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 							Sleep(0);
 						}
 					}
+
+					// If the spinoff thread rejoined this thread while we were waiting, the
+					// other device may still be behind this one. In that case, it needs to be
+					// advanced before this device executes another step.
+					if (!device1->_sharedExecuteThreadSpinoffActive && (device1->_currentTimesliceProgress > device2->_currentTimesliceProgress))
+					{
+						break;
+					}
+
 					device1->_currentTimesliceProgress += device1->_device.ExecuteStep();
 					if (device1->_systemObject.IsSystemRollbackFlagged())
 					{
@@ -697,6 +706,15 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 							Sleep(0);
 						}
 					}
+
+					// If the spinoff thread rejoined this thread while we were waiting, the
+					// other device may still be behind this one. In that case, it needs to be
+					// advanced before this device executes another step.
+					if (!device1->_sharedExecuteThreadSpinoffActive && (device2->_currentTimesliceProgress > device1->_currentTimesliceProgress))
+					{
+						break;
+					}
+
 					device2->_currentTimesliceProgress += device2->_device.ExecuteStep();
 					if (device2->_systemObject.IsSystemRollbackFlagged())
 					{
@@ -817,11 +835,14 @@ void DeviceContext::ExecuteWorkerThreadStepSharedExecutionThreadSpinoff()
 		while (!primaryDevice->_sharedExecuteThreadSpinoffStopRequested && (!primaryDevice->_sharedExecuteThreadSpinoffActive || (primaryDevice->_sharedExecuteThreadSpinoffActive && (!primaryDevice->_sharedExecuteThreadSpinoffTimesliceAvailable || primaryDevice->_sharedExecuteThreadSpinoffRejoinRequested))))
 		{
 			// If our spinoff thread has been requested to rejoin the main execution
-			// thread, flag that this spinoff thread is no longer active.
+			// thread, flag that this spinoff thread is no longer active. Note that this
+			// has to be done before the request is cleared. The main execution thread may
+			// be waiting for the request to be cleared, and needs to know at that point
+			// that both devices are executing on its own thread again.
 			if (primaryDevice->_sharedExecuteThreadSpinoffRejoinRequested)
 			{
-				primaryDevice->_sharedExecuteThreadSpinoffRejoinRequested = false;
 				primaryDevice->_sharedExecuteThreadSpinoffActive = false;
+				primaryDevice->_sharedExecuteThreadSpinoffRejoinRequested = false;
 			}
 
 			// Flag that the spinoff thread is currently paused, and wait for a new command

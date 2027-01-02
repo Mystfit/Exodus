@@ -166,8 +166,8 @@ private:
 	bool _primarySharedExecuteThreadDevice;
 	DeviceContext* _otherSharedExecuteThreadDevice;
 	DeviceContext* _currentSharedExecuteThreadOwner;
-	volatile bool _sharedExecuteThreadSpinoffActive;
-	volatile bool _sharedExecuteThreadSpinoffRejoinRequested;
+	std::atomic<bool> _sharedExecuteThreadSpinoffActive;
+	std::atomic<bool> _sharedExecuteThreadSpinoffRejoinRequested;
 	bool _sharedExecuteThreadSpinoffPaused;
 	bool _sharedExecuteThreadSpinoffStopRequested;
 	bool _sharedExecuteThreadSpinoffRunning;
