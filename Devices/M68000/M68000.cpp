@@ -4,6 +4,7 @@
 #include <iostream>
 #include <iomanip>
 #include <sstream>
+#include <cmath>
 namespace M68000 {
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -309,6 +310,7 @@ void M68000::Initialize()
 	_lastLineCheckTime = 0;
 	_lineAccessPending = false;
 	_lastTimesliceLength = 0;
+	_eClockPeriodStart = 0.0;
 	_blastTimesliceLength = 0;
 	_lineAccessBuffer.clear();
 	_suspendUntilLineStateChangeReceived = false;
@@ -524,6 +526,39 @@ ExecuteTime M68000::GetExceptionProcessingTime(Exceptions vector) const
 		//##DEBUG##
 		// return ExecuteTime(4, 5, 3);
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+double M68000::GetAutoVectorSynchronizationTime(double interruptProcessingStartTime) const
+{
+	// The M68000 generates the E clock by dividing its clock input by 10. It can't be reset, so
+	// its phase only depends on when the processor was powered on.
+	static const unsigned int eClockPeriod = 10;
+
+	// The number of clock cycles from the start of interrupt processing to the start of the
+	// interrupt acknowledge cycle. The processor is idle for 6 cycles, and writes the lower
+	// word of the PC to the stack for 4 cycles.
+	static const unsigned int cyclesBeforeInterruptAcknowledge = 10;
+
+	// Refer to "The M68000 User's Manual", appendix B, for more info on M6800 bus cycles. It
+	// gives a best case of 10 clock cycles, but tests on a real Mega Drive by Mask of Destiny
+	// have shown a best case of 9. In a logic analyzer capture of two interrupts, the
+	// interrupt acknowledge cycles took 9 and 16 clock cycles, and ended exactly 10 periods of
+	// the E clock apart. Both are described here:
+	// https://gendev.spritesmind.net/forum/viewtopic.php?p=27485
+	// https://gendev.spritesmind.net/forum/viewtopic.php?p=34306
+	static const unsigned int minimumBusCycleLength = 9;
+
+	// The length of the interrupt acknowledge cycle which is already included in the exception
+	// processing time.
+	static const unsigned int includedBusCycleLength = 4;
+
+	// Determine when the interrupt acknowledge cycle ends, as the number of clock cycles since
+	// the start of an E clock period.
+	double clockPeriod = CalculateExecutionTime(1);
+	double busCycleStart = std::round((interruptProcessingStartTime - _eClockPeriodStart) / clockPeriod) + cyclesBeforeInterruptAcknowledge;
+	double busCycleEnd = std::ceil((busCycleStart + minimumBusCycleLength) / eClockPeriod) * eClockPeriod;
+	return (busCycleEnd - busCycleStart - includedBusCycleLength) * clockPeriod;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -887,6 +922,10 @@ double M68000::ExecuteStep()
 			// cycle, and when the VPA line was asserted, and use this as the execution
 			// delay time.
 			accessResult.executionTime = _autoVectorPendingInterruptChangeTime - GetCurrentTimesliceProgress();
+
+			// Since VPA was asserted, the interrupt acknowledge cycle is completed as a
+			// M6800 bus cycle, which is synchronized to the E clock.
+			accessResult.executionTime += GetAutoVectorSynchronizationTime(_autoVectorPendingInterruptChangeTime);
 		}
 		else if (!accessResult.deviceReplied)
 		{
@@ -1057,6 +1096,7 @@ void M68000::ExecuteRollback()
 	}
 
 	_lastTimesliceLength = _blastTimesliceLength;
+	_eClockPeriodStart = _beClockPeriodStart;
 
 	// Note that we need to clear then assign here. The reason is that if both lists aren't empty, the default
 	// assignment operator will be called on each element of the LineAccess structure, which includes Data elements,
@@ -1118,6 +1158,7 @@ void M68000::ExecuteCommit()
 	}
 
 	_blastTimesliceLength = _lastTimesliceLength;
+	_beClockPeriodStart = _eClockPeriodStart;
 
 	// Note that we need to clear then assign here. The reason is that if both lists aren't empty, the default
 	// assignment operator will be called on each element of the LineAccess structure, which includes Data elements,
@@ -1166,6 +1207,7 @@ void M68000::NotifyUpcomingTimeslice(double nanoseconds)
 		// boundaries.
 		i->accessTime -= _lastTimesliceLength;
 	}
+	_eClockPeriodStart -= _lastTimesliceLength;
 	_lastTimesliceLength = nanoseconds;
 
 	// Since a new timeslice is about to be sent, flag that we haven't yet reached the end
@@ -2909,6 +2951,7 @@ void M68000::LoadState(IHierarchicalStorageNode& node)
 				else if (registerName == L"Group0FunctionCode")	_group0FunctionCode = (FunctionCode)(*i)->ExtractHexData<unsigned int>();
 
 				else if (registerName == L"LastTimesliceLength")		_lastTimesliceLength = (*i)->ExtractData<double>();
+				else if (registerName == L"EClockPeriodStart")			_eClockPeriodStart = (*i)->ExtractData<double>();
 				else if (registerName == L"SuspendUntilLineStateChangeReceived")		_suspendUntilLineStateChangeReceived = (*i)->ExtractData<bool>();
 				else if (registerName == L"ResetLineState")			_resetLineState = (*i)->ExtractData<bool>();
 				else if (registerName == L"HaltLineState")			_haltLineState = (*i)->ExtractData<bool>();
@@ -3034,6 +3077,7 @@ void M68000::SaveState(IHierarchicalStorageNode& node) const
 	node.CreateChildHex(L"Register", (unsigned int)_group0FunctionCode, 1).CreateAttribute(L"name", L"Group0FunctionCode");
 
 	node.CreateChild(L"Register", _lastTimesliceLength).CreateAttribute(L"name", L"LastTimesliceLength");
+	node.CreateChild(L"Register", _eClockPeriodStart).CreateAttribute(L"name", L"EClockPeriodStart");
 	node.CreateChild(L"Register", _suspendUntilLineStateChangeReceived).CreateAttribute(L"name", L"SuspendUntilLineStateChangeReceived");
 	node.CreateChild(L"Register", _resetLineState).CreateAttribute(L"name", L"ResetLineState");
 	node.CreateChild(L"Register", _haltLineState).CreateAttribute(L"name", L"HaltLineState");
