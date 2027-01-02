@@ -947,7 +947,13 @@ void DeviceContext::ExecuteWorkerThreadTimeslice()
 		lock.unlock();
 		_device.ExecuteTimeslice(_timeslice);
 		_remainingTime = 0;
-		_currentTimesliceProgress = _timeslice;
+		// Note that a device which uses transient execution may still be working at this
+		// point, and other devices may depend on its progress. It reports its own progress
+		// for this reason, and we must not overwrite it here.
+		if (!_device.UsesTransientExecution())
+		{
+			_currentTimesliceProgress = _timeslice;
+		}
 		_device.NotifyAfterExecuteStepFinishedTimeslice();
 		lock.lock();
 
@@ -981,7 +987,13 @@ void DeviceContext::ExecuteWorkerThreadTimesliceWithDependencies()
 		lock.unlock();
 		_device.ExecuteTimeslice(_timeslice);
 		_remainingTime = 0;
-		_currentTimesliceProgress = _timeslice;
+		// Note that a device which uses transient execution may still be working at this
+		// point, and other devices may depend on its progress. It reports its own progress
+		// for this reason, and we must not overwrite it here.
+		if (!_device.UsesTransientExecution())
+		{
+			_currentTimesliceProgress = _timeslice;
+		}
 		_device.NotifyAfterExecuteStepFinishedTimeslice();
 		lock.lock();
 
