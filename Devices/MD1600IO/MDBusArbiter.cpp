@@ -296,7 +296,7 @@ IBusInterface::AccessResult MDBusArbiter::ReadInterface(unsigned int interfaceNu
 		accessResult.deviceReplied = false;
 		break;}
 	case MemoryInterface::M68kToZ80MemoryWindow:{
-		if (_z80BusResetLineState || !_z80BusGrantLineState)
+		if (_z80BusResetLineState || !GetZ80BusGrantLineStateAtTime(accessTime))
 		{
 			// If the M68000 currently doesn't have access to the Z80 bus, either because
 			// the Z80 is currently in the reset state, or the Z80 bus hasn't been granted,
@@ -452,7 +452,7 @@ IBusInterface::AccessResult MDBusArbiter::ReadInterface(unsigned int interfaceNu
 		break;
 	case MemoryInterface::Z80BusReq:
 		// Return true if the Z80 bus is not accessible by the M68000
-		data.SetBit(0, (_z80BusResetLineState || !_z80BusRequestLineState || !_z80BusGrantLineState));
+		data.SetBit(0, (_z80BusResetLineState || !_z80BusRequestLineState || !GetZ80BusGrantLineStateAtTime(accessTime)));
 		accessResult.accessMaskUsed = true;
 		accessResult.accessMask = 0x01;
 		break;
@@ -490,7 +490,7 @@ IBusInterface::AccessResult MDBusArbiter::WriteInterface(unsigned int interfaceN
 		accessResult.deviceReplied = false;
 		break;
 	case MemoryInterface::M68kToZ80MemoryWindow:
-		if (!_z80BusResetLineState && _z80BusGrantLineState)
+		if (!_z80BusResetLineState && GetZ80BusGrantLineStateAtTime(accessTime))
 		{
 			// Note that hardware tests performed by Charles MacDonald indicate that
 			// Z80 memory access location is masked to a 15-bit result, which is important
@@ -1514,6 +1514,31 @@ void MDBusArbiter::ApplyPendingLineStateChangesBeforeAccess(IDeviceContext* call
 	// state changes up to the access time here, we'd need a rollback for each of these changes.
 	double callerProgress = caller->GetCurrentTimesliceProgress();
 	ApplyPendingLineStateChanges((accessTime < callerProgress)? accessTime: callerProgress);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool MDBusArbiter::GetZ80BusGrantLineStateAtTime(double accessTime) const
+{
+	// Return the state of the ZBAK line at the exact time of an access by the M68000, even if
+	// it's later than the progress the M68000 has reported. ApplyPendingLineStateChangesBeforeAccess
+	// can't do this for all lines, but it's safe for this one. The Z80 only changes ZBAK in
+	// response to a change the M68000 made to ZBR in a previous step, and as both processors
+	// share this device, the Z80 has already responded before the M68000 begins its next step.
+	bool lineState = _z80BusGrantLineState;
+	if (_lineAccessPending)
+	{
+		std::unique_lock<std::mutex> lock(_lineMutex);
+		std::list<LineAccess>::const_iterator i = _lineAccessBuffer.begin();
+		while ((i != _lineAccessBuffer.end()) && (i->accessTime <= accessTime))
+		{
+			if (i->lineID == LineID::ZBAK)
+			{
+				lineState = i->state.NonZero();
+			}
+			++i;
+		}
+	}
+	return lineState;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
