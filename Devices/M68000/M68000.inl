@@ -51,14 +51,16 @@ enum class M68000::LineID
 	BG,
 	HALT,
 	IPL,
-	VPA
-	//##TODO## Add DTAK and BERR lines, with proper support for both. We need to phase out
-	// the "busError" flag from the IBusInterface::AccessResult structure, and rely on line
-	// based communication for bus errors to be flagged. We also need to implement actual
-	// support for the DTAK line, where an external device is responsible for asserting
-	// DTAK while the M68000 is accessing the bus. If DTAK is not asserted, the M68000
-	// needs to enter a wait state until it is. Note that this might actually be
-	// unachievable until a microcode-level M68000 core is developed.
+	VPA,
+	DTACK
+	//##TODO## Add the BERR line, with proper support for it. We need to phase out the
+	// "busError" flag from the IBusInterface::AccessResult structure, and rely on line based
+	// communication for bus errors to be flagged.
+	//##TODO## Implement full support for the DTACK line, where an external device is
+	// responsible for asserting DTACK for every bus cycle. We currently assume that DTACK is
+	// asserted in time for the bus cycle to complete without any wait states, unless an
+	// external device reports that it's asserted at a later time. Note that this might
+	// actually be unachievable until a microcode-level M68000 core is developed.
 };
 
 //----------------------------------------------------------------------------------------------------------------------

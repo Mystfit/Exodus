@@ -42,6 +42,9 @@
     <ClInclude Include="MDBusArbiter.h">
       <Filter>MDBusArbiter</Filter>
     </ClInclude>
+    <ClInclude Include="MDRefreshTimer.h">
+      <Filter>MDBusArbiter</Filter>
+    </ClInclude>
     <ClInclude Include="MDControl6.h">
       <Filter>MDControl6</Filter>
     </ClInclude>
@@ -55,6 +58,9 @@
       <Filter>A10000</Filter>
     </None>
     <None Include="MDBusArbiter.inl">
+      <Filter>MDBusArbiter</Filter>
+    </None>
+    <None Include="MDRefreshTimer.inl">
       <Filter>MDBusArbiter</Filter>
     </None>
   </ItemGroup>

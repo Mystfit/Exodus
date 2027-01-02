@@ -45,6 +45,7 @@
 	<!-- Clock Mappings -->
 	<BusInterface.MapClockSource BusInterfaceName="M68kBus" ClockSourceName="MCLK" DeviceInstanceName="VDP" TargetClockLine="MCLK" />
 	<BusInterface.MapClockSource BusInterfaceName="M68kBus" ClockSourceName="VCLK" DeviceInstanceName="Main 68000" TargetClockLine="CLK" />
+	<BusInterface.MapClockSource BusInterfaceName="M68kBus" ClockSourceName="VCLK" DeviceInstanceName="Bus Arbiter" TargetClockLine="VCLK" />
 	<BusInterface.MapClockSource BusInterfaceName="M68kBus" ClockSourceName="ZCLK" DeviceInstanceName="PSG" TargetClockLine="CLOCK" />
 	<BusInterface.MapClockSource BusInterfaceName="Z80Bus" ClockSourceName="ZCLK" DeviceInstanceName="Z80" TargetClockLine="CLK" />
 	<BusInterface.MapClockSource BusInterfaceName="Z80Bus" ClockSourceName="VCLK" DeviceInstanceName="YM2612" TargetClockLine="0M" />
@@ -156,6 +157,7 @@
 	<BusInterface.MapCELineOutputMemory BusInterfaceName="Z80Bus" DeviceInstanceName="Z80" BusLineName="ZWR" DeviceLineName="WR" />
 
 	<!-- Bus Arbiter CE Line Mappings -->
+	<BusInterface.MapCELineInputMemory BusInterfaceName="M68kBus" DeviceInstanceName="Bus Arbiter" BusLineName="FC" DeviceLineName="FC" />
 	<BusInterface.MapCELineInputMemory BusInterfaceName="M68kBus" DeviceInstanceName="Bus Arbiter" BusLineName="UDS" DeviceLineName="UDS" />
 	<BusInterface.MapCELineInputMemory BusInterfaceName="M68kBus" DeviceInstanceName="Bus Arbiter" BusLineName="LDS" DeviceLineName="LDS" />
 	<BusInterface.MapCELineInputMemory BusInterfaceName="M68kBus" DeviceInstanceName="Bus Arbiter" BusLineName="R/W" DeviceLineName="R/W" />
@@ -198,6 +200,7 @@
 
 	<!-- Interrupt Vector Acquisition Mappings -->
 	<BusInterface.MapLine BusInterfaceName="M68kBus" SourceDeviceInstanceName="Bus Arbiter" TargetDeviceInstanceName="Main 68000" SourceLine="VPA" TargetLine="VPA" />
+	<BusInterface.MapLine BusInterfaceName="M68kBus" SourceDeviceInstanceName="Bus Arbiter" TargetDeviceInstanceName="Main 68000" SourceLine="DTACK" TargetLine="DTACK" />
 	<BusInterface.MapLine BusInterfaceName="M68kBus" SourceDeviceInstanceName="Bus Arbiter" TargetDeviceInstanceName="VDP" SourceLine="INTAK" TargetLine="INTAK" />
 	<BusInterface.MapDevice BusInterfaceName="M68kBus" DeviceInstanceName="Bus Arbiter" InterfaceNumber="1" CELineConditions="FCCPUSpace=1, FC=111" AddressLineFilter="????1111 ???????? ????000?" MemoryMapSize="0x10" AddressMask="0x00000F" AddressDiscardLowerBitCount="1" />
 

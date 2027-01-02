@@ -18,6 +18,8 @@ _bz80BankswitchDataNew(9)
 
 	// Initialize our CE line state
 	_ceLineMaskReadHighWriteLow = 0;
+	_ceLineMaskFC = 0;
+	_ceLineBitNumberFC = 0;
 	_ceLineMaskUDS = 0;
 	_ceLineMaskLDS = 0;
 	_ceLineMaskOE0 = 0;
@@ -46,6 +48,8 @@ bool MDBusArbiter::ValidateDevice()
 //----------------------------------------------------------------------------------------------------------------------
 void MDBusArbiter::Initialize()
 {
+	_refreshTimer.SetState(MDRefreshTimer::State());
+
 	_lastLineCheckTime = 0;
 	_lineAccessPending = false;
 	_lastTimesliceLength = 0;
@@ -146,6 +150,8 @@ void MDBusArbiter::RemoveReference(IBusInterface* target)
 //----------------------------------------------------------------------------------------------------------------------
 void MDBusArbiter::ExecuteRollback()
 {
+	_refreshTimer.SetState(_brefreshTimerState);
+
 	_lastTimesliceLength = _blastTimesliceLength;
 
 	// Note that we need to clear then assign here. The reason is that if both lists aren't empty, the default
@@ -181,6 +187,8 @@ void MDBusArbiter::ExecuteRollback()
 //----------------------------------------------------------------------------------------------------------------------
 void MDBusArbiter::ExecuteCommit()
 {
+	_brefreshTimerState = _refreshTimer.GetState();
+
 	_blastTimesliceLength = _lastTimesliceLength;
 
 	// Note that we need to clear then assign here. The reason is that if both lists aren't empty, the default
@@ -232,6 +240,7 @@ void MDBusArbiter::NotifyUpcomingTimeslice(double nanoseconds)
 		// boundaries.
 		i->accessTime -= _lastTimesliceLength;
 	}
+	_refreshTimer.AdvanceTimeOrigin(_lastTimesliceLength);
 	_lastTimesliceLength = nanoseconds;
 }
 
@@ -696,11 +705,16 @@ bool MDBusArbiter::ReadZ80ToM68000(unsigned int m68kMemoryAccessLocation, Data& 
 	// Release lineMutex, now that we've finished working with the current line state.
 	lock.unlock();
 
-	// 5. Perform the operation
+	// 5. Wait for the memory to be refreshed if required. Note that DTACK is an input to this
+	//   device while it's controlling the bus on behalf of the Z80, so we apply the delay
+	//   directly here.
+	accessTimeCurrent += _refreshTimer.GetAccessDelay(m68kMemoryAccessLocation, accessTimeCurrent);
+
+	// 6. Perform the operation
 	m68kBusAccessResult = _m68kMemoryBus->ReadMemory(m68kMemoryAccessLocation, m68kBusData, caller, accessTimeCurrent, accessContext);
 	accessTimeCurrent += m68kBusAccessResult.executionTime;
 
-	// 6. Negate BR
+	// 7. Negate BR
 	_m68kMemoryBus->SetLineState((unsigned int)LineID::BR, Data(1, 0), GetDeviceContext(), caller, accessTimeCurrent, accessContext);
 
 	// Calculate the total execution time for the operation
@@ -790,11 +804,16 @@ bool MDBusArbiter::WriteZ80ToM68000(unsigned int m68kMemoryAccessLocation, Data 
 	// Release lineMutex, now that we've finished working with the current line state.
 	lock.unlock();
 
-	// 5. Perform the operation
+	// 5. Wait for the memory to be refreshed if required. Note that DTACK is an input to this
+	//   device while it's controlling the bus on behalf of the Z80, so we apply the delay
+	//   directly here.
+	accessTimeCurrent += _refreshTimer.GetAccessDelay(m68kMemoryAccessLocation, accessTimeCurrent);
+
+	// 6. Perform the operation
 	m68kBusAccessResult = _m68kMemoryBus->WriteMemory(m68kMemoryAccessLocation, m68kBusData, caller, accessTimeCurrent, accessContext);
 	accessTimeCurrent += m68kBusAccessResult.executionTime;
 
-	// 6. Negate BR
+	// 7. Negate BR
 	_m68kMemoryBus->SetLineState((unsigned int)LineID::BR, Data(1, 0), GetDeviceContext(), caller, accessTimeCurrent, accessContext);
 
 	// Calculate the total execution time for the operation
@@ -811,6 +830,10 @@ unsigned int MDBusArbiter::GetCELineID(const Marshal::In<std::wstring>& lineName
 	if (lineName == L"R/W")
 	{
 		return (unsigned int)CELineID::RW;
+	}
+	else if (lineName == L"FC")
+	{
+		return (unsigned int)CELineID::FC;
 	}
 	else if (lineName == L"OE0")
 	{
@@ -883,6 +906,11 @@ void MDBusArbiter::SetCELineInput(unsigned int lineID, bool lineMapped, unsigned
 	case CELineID::RW:
 		_ceLineMaskReadHighWriteLow = !lineMapped? 0: 1 << lineStartBitNumber;
 		break;
+	case CELineID::FC:{
+		static const unsigned int functionCodeMask = 0x7;
+		_ceLineMaskFC = !lineMapped? 0: functionCodeMask << lineStartBitNumber;
+		_ceLineBitNumberFC = lineStartBitNumber;
+		break;}
 	case CELineID::OE0:
 		_ceLineMaskOE0 = !lineMapped? 0: 1 << lineStartBitNumber;
 		break;
@@ -942,6 +970,38 @@ void MDBusArbiter::SetCELineOutput(unsigned int lineID, bool lineMapped, unsigne
 //----------------------------------------------------------------------------------------------------------------------
 unsigned int MDBusArbiter::CalculateCELineStateMemory(unsigned int location, const Data& data, unsigned int currentCELineState, const IBusInterface* sourceBusInterface, IDeviceContext* caller, void* calculateCELineStateContext, double accessTime) const
 {
+	// If the M68000 is accessing memory, and the access needs to wait until the memory has
+	// been refreshed, we delay the assertion of DTACK. Note that we can identify the M68000
+	// here because it's the only device which drives the function code lines. They aren't
+	// driven by the VDP during a DMA transfer, or by this device when it controls the bus on
+	// behalf of the Z80. A CPU space cycle isn't a memory access.
+	if (sourceBusInterface == _m68kMemoryBus)
+	{
+		static const unsigned int functionCodeNotDriven = 0x0;
+		static const unsigned int functionCodeCPUSpace = 0x7;
+		unsigned int functionCode = (currentCELineState & _ceLineMaskFC) >> _ceLineBitNumberFC;
+		if ((functionCode != functionCodeNotDriven) && (functionCode != functionCodeCPUSpace))
+		{
+			double accessDelay = _refreshTimer.GetAccessDelay(location, accessTime);
+			if (accessDelay > 0.0)
+			{
+				_m68kMemoryBus->SetLineState((unsigned int)LineID::DTACK, Data(1, 1), GetDeviceContext(), caller, accessTime + accessDelay, 0);
+			}
+		}
+	}
+
+	return BuildCELineState(location, currentCELineState, sourceBusInterface, caller, accessTime);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+unsigned int MDBusArbiter::CalculateCELineStateMemoryTransparent(unsigned int location, const Data& data, unsigned int currentCELineState, const IBusInterface* sourceBusInterface, IDeviceContext* caller, void* calculateCELineStateContext) const
+{
+	return BuildCELineState(location, currentCELineState, sourceBusInterface, caller, 0.0);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+unsigned int MDBusArbiter::BuildCELineState(unsigned int location, unsigned int currentCELineState, const IBusInterface* sourceBusInterface, IDeviceContext* caller, double accessTime) const
+{
 	unsigned int result = 0;
 	if (sourceBusInterface == _m68kMemoryBus)
 	{
@@ -963,12 +1023,6 @@ unsigned int MDBusArbiter::CalculateCELineStateMemory(unsigned int location, con
 		result = BuildCELineZ80(location);
 	}
 	return result;
-}
-
-//----------------------------------------------------------------------------------------------------------------------
-unsigned int MDBusArbiter::CalculateCELineStateMemoryTransparent(unsigned int location, const Data& data, unsigned int currentCELineState, const IBusInterface* sourceBusInterface, IDeviceContext* caller, void* calculateCELineStateContext) const
-{
-	return CalculateCELineStateMemory(location, data, currentCELineState, sourceBusInterface, caller, calculateCELineStateContext, 0.0);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -1070,6 +1124,10 @@ unsigned int MDBusArbiter::GetLineID(const Marshal::In<std::wstring>& lineName) 
 	{
 		return (unsigned int)LineID::VPA;
 	}
+	else if (lineName == L"DTACK")
+	{
+		return (unsigned int)LineID::DTACK;
+	}
 	else if (lineName == L"INTAK")
 	{
 		return (unsigned int)LineID::INTAK;
@@ -1130,6 +1188,8 @@ Marshal::Ret<std::wstring> MDBusArbiter::GetLineName(unsigned int lineID) const
 		return L"CART";
 	case LineID::VPA:
 		return L"VPA";
+	case LineID::DTACK:
+		return L"DTACK";
 	case LineID::INTAK:
 		return L"INTAK";
 	case LineID::BR:
@@ -1166,6 +1226,8 @@ unsigned int MDBusArbiter::GetLineWidth(unsigned int lineID) const
 	case LineID::CART:
 		return 1;
 	case LineID::VPA:
+		return 1;
+	case LineID::DTACK:
 		return 1;
 	case LineID::INTAK:
 		return 1;
@@ -1494,10 +1556,54 @@ bool MDBusArbiter::AdvanceUntilPendingLineStateChangeApplied(IDeviceContext* cal
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+// Clock source functions
+//----------------------------------------------------------------------------------------------------------------------
+unsigned int MDBusArbiter::GetClockSourceID(const Marshal::In<std::wstring>& clockSourceName) const
+{
+	if (clockSourceName == L"VCLK")
+	{
+		return (unsigned int)ClockID::VCLK;
+	}
+	return 0;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+Marshal::Ret<std::wstring> MDBusArbiter::GetClockSourceName(unsigned int clockSourceID) const
+{
+	switch ((ClockID)clockSourceID)
+	{
+	case ClockID::VCLK:
+		return L"VCLK";
+	}
+	return L"";
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void MDBusArbiter::SetClockSourceRate(unsigned int clockInput, double clockRate, IDeviceContext* caller, double accessTime, unsigned int accessContext)
+{
+	// Apply the input clock rate change
+	TransparentSetClockSourceRate(clockInput, clockRate);
+
+	// Since a clock rate change will affect the timing of the memory refresh, trigger a
+	// rollback.
+	GetSystemInterface().SetSystemRollback(GetDeviceContext(), caller, accessTime, 0, accessContext);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void MDBusArbiter::TransparentSetClockSourceRate(unsigned int clockInput, double clockRate)
+{
+	if ((ClockID)clockInput == ClockID::VCLK)
+	{
+		_refreshTimer.SetClockRate(clockRate);
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // Savestate functions
 //----------------------------------------------------------------------------------------------------------------------
 void MDBusArbiter::LoadState(IHierarchicalStorageNode& node)
 {
+	MDRefreshTimer::State refreshTimerState;
 	std::list<IHierarchicalStorageNode*> childList = node.GetChildList();
 	for (std::list<IHierarchicalStorageNode*>::iterator i = childList.begin(); i != childList.end(); ++i)
 	{
@@ -1577,6 +1683,22 @@ void MDBusArbiter::LoadState(IHierarchicalStorageNode& node)
 		{
 			_lastTimesliceLength = (*i)->ExtractData<bool>();
 		}
+		else if ((*i)->GetName() == L"CartridgeLastRefreshStart")
+		{
+			refreshTimerState.cartridgeLastRefreshStart = (*i)->ExtractData<double>();
+		}
+		else if ((*i)->GetName() == L"WorkRAMLastRefreshStart")
+		{
+			refreshTimerState.workRAMLastRefreshStart = (*i)->ExtractData<double>();
+		}
+		else if ((*i)->GetName() == L"LastBusCycleEnd")
+		{
+			refreshTimerState.lastBusCycleEnd = (*i)->ExtractData<double>();
+		}
+		else if ((*i)->GetName() == L"LastDelayedAccessTime")
+		{
+			refreshTimerState.lastDelayedAccessTime = (*i)->ExtractData<double>();
+		}
 		// Restore the lineAccessBuffer state
 		else if ((*i)->GetName() == L"LineAccessBuffer")
 		{
@@ -1617,6 +1739,7 @@ void MDBusArbiter::LoadState(IHierarchicalStorageNode& node)
 			_lineAccessPending = !_lineAccessBuffer.empty();
 		}
 	}
+	_refreshTimer.SetState(refreshTimerState);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -1641,6 +1764,10 @@ void MDBusArbiter::SaveState(IHierarchicalStorageNode& node) const
 	node.CreateChild(L"SRESLineState", _sresLineState);
 	node.CreateChild(L"WRESLineState", _wresLineState);
 	node.CreateChild(L"LastTimesliceLength", _lastTimesliceLength);
+	node.CreateChild(L"CartridgeLastRefreshStart", _refreshTimer.GetState().cartridgeLastRefreshStart);
+	node.CreateChild(L"WorkRAMLastRefreshStart", _refreshTimer.GetState().workRAMLastRefreshStart);
+	node.CreateChild(L"LastBusCycleEnd", _refreshTimer.GetState().lastBusCycleEnd);
+	node.CreateChild(L"LastDelayedAccessTime", _refreshTimer.GetState().lastDelayedAccessTime);
 
 	// Save the lineAccessBuffer state
 	if (_lineAccessPending)

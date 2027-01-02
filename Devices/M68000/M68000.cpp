@@ -1342,6 +1342,10 @@ unsigned int M68000::GetLineID(const Marshal::In<std::wstring>& lineName) const
 	{
 		return (unsigned int)LineID::VPA;
 	}
+	else if (lineName == L"DTACK") // I
+	{
+		return (unsigned int)LineID::DTACK;
+	}
 	return 0;
 }
 
@@ -1362,6 +1366,8 @@ Marshal::Ret<std::wstring> M68000::GetLineName(unsigned int lineID) const
 		return L"IPL";
 	case LineID::VPA:
 		return L"VPA";
+	case LineID::DTACK:
+		return L"DTACK";
 	}
 	return L"";
 }
@@ -1382,6 +1388,8 @@ unsigned int M68000::GetLineWidth(unsigned int lineID) const
 	case LineID::IPL:
 		return 3;
 	case LineID::VPA:
+		return 1;
+	case LineID::DTACK:
 		return 1;
 	}
 	return 0;
@@ -1417,6 +1425,10 @@ void M68000::SetLineState(unsigned int targetLine, const Data& lineData, IDevice
 	case LineID::VPA:
 		_autoVectorPendingInterrupt = true;
 		_autoVectorPendingInterruptChangeTime = accessTime;
+		return;
+	case LineID::DTACK:
+		_dataTransferAcknowledgeDelayed = true;
+		_dataTransferAcknowledgeTime = accessTime;
 		return;
 	}
 
@@ -1934,6 +1946,36 @@ M68000::FunctionCode M68000::GetFunctionCode(bool programReference) const
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+IBusInterface::AccessResult M68000::PerformReadBusCycle(unsigned int location, Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext)
+{
+	_dataTransferAcknowledgeDelayed = false;
+	IBusInterface::AccessResult result = _memoryBus->ReadMemory(location, data, GetDeviceContext(), accessTime, 0, (void*)&ceLineStateContext);
+
+	// If an external device delayed the assertion of DTACK, add the wait states to the
+	// execution time of this bus cycle.
+	if (_dataTransferAcknowledgeDelayed)
+	{
+		result.executionTime += _dataTransferAcknowledgeTime - accessTime;
+	}
+	return result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+IBusInterface::AccessResult M68000::PerformWriteBusCycle(unsigned int location, const Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext)
+{
+	_dataTransferAcknowledgeDelayed = false;
+	IBusInterface::AccessResult result = _memoryBus->WriteMemory(location, data, GetDeviceContext(), accessTime, 0, (void*)&ceLineStateContext);
+
+	// If an external device delayed the assertion of DTACK, add the wait states to the
+	// execution time of this bus cycle.
+	if (_dataTransferAcknowledgeDelayed)
+	{
+		result.executionTime += _dataTransferAcknowledgeTime - accessTime;
+	}
+	return result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 double M68000::ReadMemory(const M68000Long& location, Data& data, FunctionCode code, bool transparent, const M68000Long& currentPC, bool processingInstruction, const M68000Word& instructionRegister, bool rmwCycleInProgress, bool rmwCycleFirstOperation)
 {
 	if (transparent)
@@ -1988,7 +2030,7 @@ double M68000::ReadMemory(const M68000Long& location, Data& data, FunctionCode c
 				M68000Word temp;
 				bool odd = location.Odd();
 				CalculateCELineStateContext ceLineStateContext(code, !odd, odd, true, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = _memoryBus->ReadMemory(location.GetDataSegment(0, 24) & ~0x1, temp, GetDeviceContext(), GetCurrentTimesliceProgress(), 0, (void*)&ceLineStateContext);
+				result = PerformReadBusCycle(location.GetDataSegment(0, 24) & ~0x1, temp, GetCurrentTimesliceProgress(), ceLineStateContext);
 				if (!result.accessMaskUsed)
 				{
 					_lastReadBusData = temp;
@@ -2011,7 +2053,7 @@ double M68000::ReadMemory(const M68000Long& location, Data& data, FunctionCode c
 			{
 				M68000Word temp;
 				CalculateCELineStateContext ceLineStateContext(code, true, true, true, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = _memoryBus->ReadMemory(location.GetDataSegment(0, 24), temp, GetDeviceContext(), GetCurrentTimesliceProgress(), 0, (void*)&ceLineStateContext);
+				result = PerformReadBusCycle(location.GetDataSegment(0, 24), temp, GetCurrentTimesliceProgress(), ceLineStateContext);
 				if (!result.accessMaskUsed)
 				{
 					_lastReadBusData = temp;
@@ -2029,8 +2071,8 @@ double M68000::ReadMemory(const M68000Long& location, Data& data, FunctionCode c
 				M68000Word temp2;
 				IBusInterface::AccessResult result2;
 				CalculateCELineStateContext ceLineStateContext(code, true, true, true, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = _memoryBus->ReadMemory(location.GetDataSegment(0, 24), temp1, GetDeviceContext(), GetCurrentTimesliceProgress(), 0, (void*)&ceLineStateContext);
-				result2 = _memoryBus->ReadMemory((location + 2).GetDataSegment(0, 24), temp2, GetDeviceContext(), GetCurrentTimesliceProgress() + result.executionTime, 0, (void*)&ceLineStateContext);
+				result = PerformReadBusCycle(location.GetDataSegment(0, 24), temp1, GetCurrentTimesliceProgress(), ceLineStateContext);
+				result2 = PerformReadBusCycle((location + 2).GetDataSegment(0, 24), temp2, GetCurrentTimesliceProgress() + result.executionTime, ceLineStateContext);
 				if (!result.accessMaskUsed)
 				{
 					_lastReadBusData = temp1;
@@ -2179,19 +2221,19 @@ double M68000::WriteMemory(const M68000Long& location, const Data& data, Functio
 				if (location.Odd())
 				{
 					CalculateCELineStateContext ceLineStateContext(code, false, true, false, rmwCycleInProgress, rmwCycleFirstOperation);
-					result = _memoryBus->WriteMemory(location.GetDataSegment(0, 24) & ~0x1, tempData, GetDeviceContext(), GetCurrentTimesliceProgress(), 0, (void*)&ceLineStateContext);
+					result = PerformWriteBusCycle(location.GetDataSegment(0, 24) & ~0x1, tempData, GetCurrentTimesliceProgress(), ceLineStateContext);
 				}
 				else
 				{
 					CalculateCELineStateContext ceLineStateContext(code, true, false, false, rmwCycleInProgress, rmwCycleFirstOperation);
-					result = _memoryBus->WriteMemory(location.GetDataSegment(0, 24), tempData, GetDeviceContext(), GetCurrentTimesliceProgress(), 0, (void*)&ceLineStateContext);
+					result = PerformWriteBusCycle(location.GetDataSegment(0, 24), tempData, GetCurrentTimesliceProgress(), ceLineStateContext);
 				}
 				break;
 			}
 		case BITCOUNT_WORD:
 			{
 				CalculateCELineStateContext ceLineStateContext(code, true, true, false, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = _memoryBus->WriteMemory(location.GetDataSegment(0, 24), M68000Word(data), GetDeviceContext(), GetCurrentTimesliceProgress(), 0, (void*)&ceLineStateContext);
+				result = PerformWriteBusCycle(location.GetDataSegment(0, 24), M68000Word(data), GetCurrentTimesliceProgress(), ceLineStateContext);
 				break;
 			}
 		case BITCOUNT_LONG:
@@ -2200,8 +2242,8 @@ double M68000::WriteMemory(const M68000Long& location, const Data& data, Functio
 				M68000Word word2(data.GetLowerBits(BITCOUNT_WORD));
 				IBusInterface::AccessResult result2;
 				CalculateCELineStateContext ceLineStateContext(code, true, true, false, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = _memoryBus->WriteMemory(location.GetDataSegment(0, 24), word1, GetDeviceContext(), GetCurrentTimesliceProgress(), 0, (void*)&ceLineStateContext);
-				result2 = _memoryBus->WriteMemory((location + 2).GetDataSegment(0, 24), word2, GetDeviceContext(), GetCurrentTimesliceProgress() + result.executionTime, 0, (void*)&ceLineStateContext);
+				result = PerformWriteBusCycle(location.GetDataSegment(0, 24), word1, GetCurrentTimesliceProgress(), ceLineStateContext);
+				result2 = PerformWriteBusCycle((location + 2).GetDataSegment(0, 24), word2, GetCurrentTimesliceProgress() + result.executionTime, ceLineStateContext);
 				result.busError |= result2.busError;
 				result.executionTime += result2.executionTime;
 				break;
