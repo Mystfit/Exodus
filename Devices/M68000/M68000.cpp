@@ -307,6 +307,8 @@ void M68000::Initialize()
 
 	// Abandon currently pending interrupts, and restore normal processor state
 	_interruptPendingLevel = 0;
+	_interruptSampledLevel = 0;
+	_interruptSampleTime = 0.0;
 	_lastLineCheckTime = 0;
 	_lineAccessPending = false;
 	_lastTimesliceLength = 0;
@@ -690,6 +692,7 @@ double M68000::ExecuteStep()
 	double additionalTime = 0;
 	_busClockCycles = 0;
 	_busDelayTime = 0.0;
+	_interruptSampleLeadTime = 0;
 
 	// If we have any pending line state changes waiting, apply any which we have now
 	// reached.
@@ -723,7 +726,7 @@ double M68000::ExecuteStep()
 			}
 			else
 			{
-				ApplyLineStateChange(lineAccess.lineID, lineAccess.state, lock);
+				ApplyLineStateChange(lineAccess.lineID, lineAccess.state, lineAccess.accessTime, lock);
 			}
 
 			// If any threads were waiting for this line state change to be processed,
@@ -872,7 +875,16 @@ double M68000::ExecuteStep()
 	}
 
 	// If an external interrupt is pending, process it.
-	if (_forceInterrupt || (_interruptPendingLevel > GetSR_IPM()))
+	// Note that the interrupt level is sampled before the end of each instruction. If the level
+	// changed after that, we need to execute another instruction first. A stopped processor
+	// isn't executing any instructions, so it keeps sampling the interrupt level.
+	if (_processorState == State::Stopped)
+	{
+		_interruptSampledLevel = _interruptPendingLevel;
+	}
+	static const unsigned int nonMaskableInterruptLevel = 7;
+	bool nonMaskableInterruptSampled = _forceInterrupt && (_interruptSampledLevel == nonMaskableInterruptLevel);
+	if (nonMaskableInterruptSampled || (_interruptSampledLevel > GetSR_IPM()))
 	{
 		_forceInterrupt = false;
 
@@ -1126,6 +1138,8 @@ void M68000::ExecuteRollback()
 	_bgLineState = _bbgLineState;
 	_forceInterrupt = _bforceInterrupt;
 	_interruptPendingLevel = _binterruptPendingLevel;
+	_interruptSampledLevel = _binterruptSampledLevel;
+	_interruptSampleTime = _binterruptSampleTime;
 
 	_group0ExceptionPending = _bgroup0ExceptionPending;
 	_group0InstructionRegister = _bgroup0InstructionRegister;
@@ -1190,6 +1204,8 @@ void M68000::ExecuteCommit()
 	_bbgLineState = _bgLineState;
 	_bforceInterrupt = _forceInterrupt;
 	_binterruptPendingLevel = _interruptPendingLevel;
+	_binterruptSampledLevel = _interruptSampledLevel;
+	_binterruptSampleTime = _interruptSampleTime;
 
 	_bgroup0ExceptionPending = _group0ExceptionPending;
 	_bgroup0InstructionRegister = _group0InstructionRegister;
@@ -1225,6 +1241,7 @@ void M68000::NotifyUpcomingTimeslice(double nanoseconds)
 		i->accessTime -= _lastTimesliceLength;
 	}
 	_eClockPeriodStart -= _lastTimesliceLength;
+	_interruptSampleTime -= _lastTimesliceLength;
 	_lastTimesliceLength = nanoseconds;
 
 	// Since a new timeslice is about to be sent, flag that we haven't yet reached the end
@@ -1727,7 +1744,7 @@ void M68000::NegateCurrentOutputLineState() const
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-void M68000::ApplyLineStateChange(LineID targetLine, const Data& lineData, std::unique_lock<std::mutex>& lock)
+void M68000::ApplyLineStateChange(LineID targetLine, const Data& lineData, double changeTime, std::unique_lock<std::mutex>& lock)
 {
 	//##DEBUG##
 	//	std::wstringstream message;
@@ -1782,6 +1799,15 @@ void M68000::ApplyLineStateChange(LineID targetLine, const Data& lineData, std::
 
 		// Update the latched IPL to match the new state
 		_interruptPendingLevel = newInterruptPendingLevel;
+
+		// If the new level had reached us by the time the last instruction sampled the
+		// interrupt level, it can be taken now. If an interrupt has been withdrawn, it can't be
+		// taken anymore.
+		bool changeSampledByLastInstruction = (changeTime + CalculateExecutionTime(InterruptSynchronizationTime)) <= _interruptSampleTime;
+		if (changeSampledByLastInstruction || (newInterruptPendingLevel < _interruptSampledLevel))
+		{
+			_interruptSampledLevel = newInterruptPendingLevel;
+		}
 
 		break;}
 	}
@@ -2006,6 +2032,16 @@ void M68000::AdvanceBusTimeTo(unsigned int clockCyclesSinceStart)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+void M68000::SetInterruptSampleLeadTime(unsigned int clockCycles)
+{
+	// The interrupt level is normally sampled when the last prefetch begins. Some instructions
+	// call this function, because they sample it a number of clock cycles earlier. These times
+	// come from tests on a real Amiga 500, which are described here:
+	// https://github.com/emu198x/emu198x/pull/2863
+	_interruptSampleLeadTime = clockCycles;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 double M68000::GetNextBusCycleStartTime() const
 {
 	return GetCurrentTimesliceProgress() + CalculateExecutionTime(_busClockCycles) + _busDelayTime;
@@ -2036,6 +2072,16 @@ void M68000::EmptyPrefetchQueue(const M68000Long& location)
 //----------------------------------------------------------------------------------------------------------------------
 void M68000::FetchPrefetchQueueWord()
 {
+	// The interrupt level is normally sampled when the last word is prefetched. This has been
+	// measured on a real system by Mask of Destiny. If an interrupt occurs later than this, one
+	// more instruction is executed before it's taken. The results are described here:
+	// https://gendev.spritesmind.net/forum/viewtopic.php?t=2202
+	if ((_prefetchQueueWordCount + 1) == PrefetchQueueSize)
+	{
+		_interruptSampledLevel = _interruptPendingLevel;
+		_interruptSampleTime = GetNextBusCycleStartTime() - CalculateExecutionTime(_interruptSampleLeadTime);
+	}
+
 	M68000Long location = _prefetchQueueAddress + (_prefetchQueueWordCount * _prefetchQueue[0].GetByteSize());
 	AddPendingAccessTime(ReadMemory(location, _prefetchQueue[_prefetchQueueWordCount], GetFunctionCode(true), GetPC(), false, 0, false, false));
 	++_prefetchQueueWordCount;
@@ -3135,6 +3181,8 @@ void M68000::TriggerException(Exceptions vectorNumber)
 //----------------------------------------------------------------------------------------------------------------------
 void M68000::LoadState(IHierarchicalStorageNode& node)
 {
+	_interruptSampledLevel = 0;
+	_interruptSampleTime = 0.0;
 	std::list<IHierarchicalStorageNode*> childList = node.GetChildList();
 	for (std::list<IHierarchicalStorageNode*>::iterator i = childList.begin(); i != childList.end(); ++i)
 	{
@@ -3194,6 +3242,9 @@ void M68000::LoadState(IHierarchicalStorageNode& node)
 				else if (registerName == L"BRLineState")				_brLineState = (*i)->ExtractData<bool>();
 				else if (registerName == L"BGLineState")				_bgLineState = (*i)->ExtractData<bool>();
 				else if (registerName == L"PendingInterruptLevel")	_interruptPendingLevel = (*i)->ExtractData<unsigned int>();
+				// Note that savestates from before we sampled the interrupt level don't contain this
+				else if (registerName == L"SampledInterruptLevel")	_interruptSampledLevel = (*i)->ExtractData<unsigned int>();
+				else if (registerName == L"InterruptSampleTime")	_interruptSampleTime = (*i)->ExtractData<double>();
 			}
 		}
 		// Restore the lineAccessBuffer state
@@ -3321,6 +3372,8 @@ void M68000::SaveState(IHierarchicalStorageNode& node) const
 	node.CreateChild(L"Register", _brLineState).CreateAttribute(L"name", L"BRLineState");
 	node.CreateChild(L"Register", _bgLineState).CreateAttribute(L"name", L"BGLineState");
 	node.CreateChild(L"Register", _interruptPendingLevel).CreateAttribute(L"name", L"PendingInterruptLevel");
+	node.CreateChild(L"Register", _interruptSampledLevel).CreateAttribute(L"name", L"SampledInterruptLevel");
+	node.CreateChild(L"Register", _interruptSampleTime).CreateAttribute(L"name", L"InterruptSampleTime");
 
 	// Save the lineAccessBuffer state
 	if (_lineAccessPending)

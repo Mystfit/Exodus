@@ -46,6 +46,8 @@ public:
 	virtual ExecuteTime M68000Execute(M68000* cpu, const M68000Long& location) const
 	{
 		double additionalTime = 0;
+		static const unsigned int interruptSampleLeadTime = 10;
+		cpu->SetInterruptSampleLeadTime(interruptSampleLeadTime);
 		M68000Long currentReg;
 		M68000Long currentStack;
 		M68000Long offsetData;
