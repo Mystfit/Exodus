@@ -41,14 +41,14 @@ public:
 			// RES b,(IX+d)		11011101 11001011 dddddddd 10bbb110
 			// RES b,(IY+d)		11111101 11001011 dddddddd 10bbb110
 			_target.SetMode(EffectiveAddress::Mode::HLIndirect);
-			AddExecuteCycleCount(7);
+			AddExecuteCycleCount(11);
 
 			if (GetIndexState() != EffectiveAddress::IndexState::None)
 			{
 				_doubleOutput = true;
 				_targetHL.SetIndexState(GetIndexState(), GetIndexOffset());
 				_targetHL.SetMode(EffectiveAddress::Mode::HLIndirect);
-				AddExecuteCycleCount(8);
+				AddExecuteCycleCount(4);
 			}
 		}
 		_source.BuildQuickData(data.GetDataSegment(3, 3));

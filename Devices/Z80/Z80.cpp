@@ -709,6 +709,10 @@ double Z80::ExecuteStep()
 		RecordTrace(GetPC().GetData(), _currentCycle, _currentTime);
 		CheckExecution(GetPC().GetData());
 
+		// The number of clock cycles taken to read each prefix byte. The time given by each
+		// instruction only includes the bytes which follow any prefix bytes.
+		static const unsigned int prefixCycles = 4;
+
 		cyclesExecuted = 0;
 		bool mandatoryIndexOffset = false;
 		Z80Byte indexOffset;
@@ -743,7 +747,7 @@ double Z80::ExecuteStep()
 			// only determined during the decode function for the opcode.
 			additionalTime += ReadMemory(readLocation, indexOffset, false);
 
-			cyclesExecuted += 4;
+			cyclesExecuted += prefixCycles;
 		}
 		// If we've encountered two prefix bytes back to back, force the opcode to a NOP
 		// instruction.
@@ -760,6 +764,7 @@ double Z80::ExecuteStep()
 		// Select the decode table to use, and extract the opcode
 		if (opcode == 0xCB)
 		{
+			cyclesExecuted += prefixCycles;
 			if (indexState != EffectiveAddress::IndexState::None)
 			{
 				// Decode a DDCB or an FDCB opcode. These opcodes include a mandatory index
@@ -789,6 +794,7 @@ double Z80::ExecuteStep()
 			// prefixed opcodes.
 			indexState = EffectiveAddress::IndexState::None;
 
+			cyclesExecuted += prefixCycles;
 			AddRefresh(1);
 			additionalTime += ReadMemory(readLocation++, opcode, false);
 			++instructionSize;
