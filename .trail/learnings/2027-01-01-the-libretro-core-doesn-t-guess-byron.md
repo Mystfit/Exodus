@@ -3,7 +3,7 @@ title: "The libretro core doesn't guess what the frontend is doing with the mous
 author: Byron
 date: 2027-01-01
 branch: linux-support
-cost: { minutes: 416, tokens: 1798535 }
+cost: { minutes: 489, tokens: 2221734 }
 id: l-0a9b4530
 scope: repo
 status: active
@@ -51,6 +51,11 @@ In the code: `System/DeviceContext.cpp` (`ExecuteWorkerThreadStepMultipleDeviceS
 - A device which uses transient execution, such as the VDP, reports its own progress, because it can still be working when `ExecuteTimeslice` returns. If the system set the progress instead, the 68000 wouldn't wait for a DMA.
 
 In the code: `System/DeviceContext.cpp` (`SharedExecutionThreadDevicesReachedEndOfTimeslice`, `ExecuteWorkerThreadTimeslice`), `Devices/315-5313/S315-5313_General.cpp` (`ExecuteTimeslice`).
+- The bus arbiter owns the refresh timers and delays the 68000 with a DTACK line, because that's where the real console does it and the author's notes ask for line-based waits. The generic 68000 knows nothing about refresh.
+- Accesses are only spaced 4 clocks apart within one instruction, because the 68000 reports the same start time for all of them. At the next instruction, the timer uses the reported time again.
+- The refresh rules come from a logic analyzer recording of a real console, because BlastEm's "2 cycles in every 128" only covers the cartridge.
+
+In the code: `Devices/MD1600IO/MDRefreshTimer.inl` (`GetAccessDelay`), `Devices/MD1600IO/MDBusArbiter.cpp` (`CalculateCELineStateMemory`), `Devices/M68000/M68000.cpp` (`PerformReadBusCycle`), and the DTACK, FC and VCLK mappings in `Data/Modules/Sega Mega Drive 1600.xml`.
 
 ## Tried and ruled out
 - Comparing held keys with key events to find out if Game Focus is on. RetroArch always sends the event for releasing a key, so the first version stayed on after Game Focus was turned off. A second version worked with Scroll Lock, but not with another key or with "Auto Enable Game Focus".
@@ -68,6 +73,8 @@ In the code: `System/DeviceContext.cpp` (`SharedExecutionThreadDevicesReachedEnd
 - Testing only the first 5000 frames of Titan Overdrive 2: the second cause is in one scene around frame 5900.
 - A rollback as the cause of the "invalid rollback timeslice" hang: it also happened in a run without any earlier rollback.
 - Suspending being switched off too early as the cause of late DMA releases: a log showed that it stayed on.
+- Letting every access start when the previous one ended, also between instructions: the 68000 fetches an extra word after a taken branch, so the timer ran ahead of real time, by more than 100 ms after a few frames. Pictures still looked plausible, so only printing the timer values showed it.
+- Taking interrupts one instruction later, to explain the stray dots in Sonic 3: it changed almost nothing.
 
 ## Watch out
 - RetroArch keeps F2, F3 and its other keys unless Game Focus is on, so Shift+F3 shows its FPS counter instead of running one frame. That isn't a bug in the core.
@@ -85,3 +92,4 @@ In the code: `BufferSizeIncrement` in `Support Libraries/HierarchicalStorage/Hie
 - Sonic 3 isn't always the same between two runs of the older builds either, so repeat a comparison of states before blaming a change.
 - A short delay in the suspected gap shows quickly if a theory about threads is right, but it has to be in the right thread. The first attempt delayed the main thread and showed nothing.
 - Frame 15860 of Titan Overdrive 2 differs between some runs, so a single different picture there doesn't point to a new change.
+- Comparing pictures after loading a state isn't enough to test saved timers, because games wait for the vertical blank and hide the difference. Compare the whole machine state, and check that the test fails when the timers aren't restored.
