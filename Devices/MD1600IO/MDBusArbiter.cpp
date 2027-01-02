@@ -980,7 +980,11 @@ unsigned int MDBusArbiter::CalculateCELineStateMemory(unsigned int location, con
 		static const unsigned int functionCodeNotDriven = 0x0;
 		static const unsigned int functionCodeCPUSpace = 0x7;
 		unsigned int functionCode = (currentCELineState & _ceLineMaskFC) >> _ceLineBitNumberFC;
-		if ((functionCode != functionCodeNotDriven) && (functionCode != functionCodeCPUSpace))
+		if (functionCode == functionCodeCPUSpace)
+		{
+			_refreshTimer.NotifyCPUSpaceCycle(accessTime);
+		}
+		else if (functionCode != functionCodeNotDriven)
 		{
 			double accessDelay = _refreshTimer.GetAccessDelay(location, accessTime);
 			if (accessDelay > 0.0)
@@ -1719,9 +1723,9 @@ void MDBusArbiter::LoadState(IHierarchicalStorageNode& node)
 		{
 			_lastTimesliceLength = (*i)->ExtractData<bool>();
 		}
-		else if ((*i)->GetName() == L"CartridgeLastRefreshStart")
+		else if ((*i)->GetName() == L"CartridgeLastRefreshRequest")
 		{
-			refreshTimerState.cartridgeLastRefreshStart = (*i)->ExtractData<double>();
+			refreshTimerState.cartridgeLastRefreshRequest = (*i)->ExtractData<double>();
 		}
 		else if ((*i)->GetName() == L"WorkRAMLastRefreshStart")
 		{
@@ -1792,7 +1796,7 @@ void MDBusArbiter::SaveState(IHierarchicalStorageNode& node) const
 	node.CreateChild(L"SRESLineState", _sresLineState);
 	node.CreateChild(L"WRESLineState", _wresLineState);
 	node.CreateChild(L"LastTimesliceLength", _lastTimesliceLength);
-	node.CreateChild(L"CartridgeLastRefreshStart", _refreshTimer.GetState().cartridgeLastRefreshStart);
+	node.CreateChild(L"CartridgeLastRefreshRequest", _refreshTimer.GetState().cartridgeLastRefreshRequest);
 	node.CreateChild(L"WorkRAMLastRefreshStart", _refreshTimer.GetState().workRAMLastRefreshStart);
 
 	// Save the lineAccessBuffer state

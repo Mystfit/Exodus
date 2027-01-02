@@ -26,7 +26,7 @@ void MDRefreshTimer::SetState(const State& state)
 //----------------------------------------------------------------------------------------------------------------------
 void MDRefreshTimer::AdvanceTimeOrigin(double nanoseconds)
 {
-	_state.cartridgeLastRefreshStart -= nanoseconds;
+	_state.cartridgeLastRefreshRequest -= nanoseconds;
 	_state.workRAMLastRefreshStart -= nanoseconds;
 }
 
@@ -41,12 +41,8 @@ double MDRefreshTimer::GetAccessDelay(unsigned int location, double accessTime)
 		return 0.0;
 	}
 
-	double delayInClockCycles = 0.0;
-	if (location <= CartridgeRegionEnd)
-	{
-		delayInClockCycles = GetCartridgeDelayInClockCycles(accessTime);
-	}
-	else if (location >= WorkRAMRegionStart)
+	double delayInClockCycles = GetCartridgeDelayInClockCycles((location <= CartridgeRegionEnd), accessTime);
+	if (location >= WorkRAMRegionStart)
 	{
 		delayInClockCycles = GetWorkRAMDelayInClockCycles(accessTime);
 	}
@@ -55,24 +51,49 @@ double MDRefreshTimer::GetAccessDelay(unsigned int location, double accessTime)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+void MDRefreshTimer::NotifyCPUSpaceCycle(double accessTime)
+{
+	// A CPU space cycle doesn't access any memory, so it's never delayed, but the cartridge can
+	// still be refreshed while it's performed.
+	if (_clockPeriod > 0.0)
+	{
+		GetCartridgeDelayInClockCycles(false, accessTime);
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // Timing functions
 //----------------------------------------------------------------------------------------------------------------------
-double MDRefreshTimer::GetCartridgeDelayInClockCycles(double busCycleStart)
+double MDRefreshTimer::GetCartridgeDelayInClockCycles(bool cartridgeAccessed, double busCycleStart)
 {
-	double clockCyclesSinceRefreshStart = GetClockCyclesSince(_state.cartridgeLastRefreshStart, busCycleStart);
-	if (clockCyclesSinceRefreshStart < CartridgeRefreshPeriod)
+	// If no refresh has been requested since the last bus cycle, there's nothing to do.
+	double clockCyclesSinceRequest = GetClockCyclesSince(_state.cartridgeLastRefreshRequest, busCycleStart);
+	if (clockCyclesSinceRequest < CartridgeRefreshPeriod)
 	{
 		return 0.0;
 	}
 
-	// One or more refreshes have been performed since the last time the cartridge was accessed.
-	// Only the last one can delay this bus cycle, and only if it began within the time of a
-	// single bus cycle. If it began earlier, it was performed while the cartridge wasn't being
-	// accessed.
-	double completePeriods = std::floor(clockCyclesSinceRefreshStart / CartridgeRefreshPeriod);
-	_state.cartridgeLastRefreshStart += completePeriods * CartridgeRefreshPeriod * _clockPeriod;
-	clockCyclesSinceRefreshStart -= completePeriods * CartridgeRefreshPeriod;
-	return (clockCyclesSinceRefreshStart < BusCycleLength)? CartridgeRefreshDelay: 0.0;
+	// One or more refreshes have been requested since the last bus cycle. Only the last one can
+	// still be waiting, or in progress.
+	double completePeriods = std::floor(clockCyclesSinceRequest / CartridgeRefreshPeriod);
+	_state.cartridgeLastRefreshRequest += completePeriods * CartridgeRefreshPeriod * _clockPeriod;
+	clockCyclesSinceRequest -= completePeriods * CartridgeRefreshPeriod;
+
+	// If this bus cycle doesn't access the cartridge, the refresh doesn't delay it.
+	if (!cartridgeAccessed)
+	{
+		return 0.0;
+	}
+
+	// If the refresh is still waiting, perform it at the start of this bus cycle.
+	if (clockCyclesSinceRequest < CartridgeLatestRefreshTime)
+	{
+		return CartridgeRefreshDelay;
+	}
+
+	// If a refresh is in progress, this bus cycle is delayed until it's finished.
+	double clockCyclesSinceRefreshStart = clockCyclesSinceRequest - CartridgeLatestRefreshTime;
+	return (clockCyclesSinceRefreshStart < CartridgeRefreshDelay)? CartridgeRefreshDelay - clockCyclesSinceRefreshStart: 0.0;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
