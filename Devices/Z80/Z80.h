@@ -17,10 +17,6 @@ opcodes.
 functions of course, as well as undocumented versions of other opcodes. Go through every
 opcode in the ED range and add support for as many as possible, and clearly list the ones
 which aren't supported yet.
--Check all your opcode execution times with the latest info in the undocumented z80
-documented. Some of the numbers appear to be different to the old text document you based
-your execution times on, and I've noticed the BIT opcodes appear to be off for example.
-Also make sure you confirm the execution times for the double-output prefixed CB opcodes.
 
 References:
 -Z80 Family CPU User Manual (UM008005-0205), Zilog, 2004
