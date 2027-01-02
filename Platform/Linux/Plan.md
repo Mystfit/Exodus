@@ -414,7 +414,19 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
 - [ ] In the same simulation, work RAM is refreshed after 131 clocks without an access and takes 5, instead of our 133 and 3. We don't know why yet,
       and the one recording which could show it fits both.
 - [ ] Loading a save state reads `LastTimesliceLength` as a `bool` instead of a time, in `MDBusArbiter.cpp` and `A10000.cpp`.
-- [ ] One or two stray dots still appear at the right in Sonic 3, very rarely, while jumping in and out of the water.
+- [x] **Write the exception stack frame in the right order.** The lower half of the PC is written before the interrupt is acknowledged, as shown
+      in figure 5-11 of Motorola's manual.
+- [x] **Rare stray dots in Sonic 3.** About 1% of the palette changes at the water line still have a dot at the right while playing. The table
+      above was measured while the game was paused, where it's 1.8% of the frames since the change to the stack frame. We don't plan to remove
+      them, because Nuked MD draws them as well. In a test ROM which makes them likely, 53% of its palette changes have one. We had 66%, and 58%
+      with the change to the stack frame. Our interrupt handlers still start about 1 clock earlier. A recording of Sonic 3 from a console would
+      settle it.
+- [ ] Correct the instruction times which differ from both Motorola's manual and Nuked MD: `EOR` to memory (4 clocks too short), `CHK` (6 too
+      short), `TRAP` (4 too long), a divide by zero (140 too long) and `MOVE from SR`. `Scc`, `MOVE from SR` and `MOVEM` from memory are missing
+      a read.
+- [ ] `DIVU` and `DIVS` always take 140 and 168 clocks. The manual gives 140 and 158 as the maximum. Nuked MD takes 118 to 136 and 132 to 156 in
+      our tests, and 10 and 16 if the result doesn't fit. Find a good source first.
+- [ ] The libretro test failed once in about 80 runs, for an unknown reason. Keep its output if it happens again.
 - [ ] The Z80 doesn't implement `IN`, `OUT` and several undocumented instructions. Delays from the memory are counted in the last machine cycle of
       an instruction, which is wrong for ones like `LDI`. While it's halted, it responds after 1 clock instead of 4.
 - [ ] A Z80 write to the 68000 bus during a DMA can still cause a rollback. Titan Overdrive 2 had 20 to 40 with only the new instruction times, and
