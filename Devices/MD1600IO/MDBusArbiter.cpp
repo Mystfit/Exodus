@@ -47,6 +47,7 @@ bool MDBusArbiter::ValidateDevice()
 void MDBusArbiter::Initialize()
 {
 	_lastLineCheckTime = 0;
+	_m68kBusGrantLineStateNegatedTime = 0;
 	_lineAccessPending = false;
 	_lastTimesliceLength = 0;
 	_lineAccessBuffer.clear();
@@ -224,6 +225,7 @@ void MDBusArbiter::NotifyUpcomingTimeslice(double nanoseconds)
 	// Reset lastLineCheckTime for the beginning of the new timeslice, and force any
 	// remaining line state changes to be evaluated at the start of the new timeslice.
 	_lastLineCheckTime = 0;
+	_m68kBusGrantLineStateNegatedTime = 0;
 	for (std::list<LineAccess>::iterator i = _lineAccessBuffer.begin(); i != _lineAccessBuffer.end(); ++i)
 	{
 		// We rebase accessTime here to the start of the new time block, in order to allow
@@ -625,6 +627,7 @@ bool MDBusArbiter::ReadZ80ToM68000(unsigned int m68kMemoryAccessLocation, Data& 
 
 	// 1. If the VDP is currently requesting the bus, wait until it is finished, IE, until
 	//   BR is not asserted. (possible infinite delay)
+	bool waitedForBusRequest = _m68kBusRequestLineState;
 	if (_m68kBusRequestLineState)
 	{
 		lock.unlock();
@@ -665,6 +668,13 @@ bool MDBusArbiter::ReadZ80ToM68000(unsigned int m68kMemoryAccessLocation, Data& 
 		}
 		_m68kBusGrantLineStateChangeTimeLatchEnable = false;
 		lock.lock();
+	}
+	else if (waitedForBusRequest && (_m68kBusGrantLineStateNegatedTime > accessTimeCurrent))
+	{
+		// The M68K has already re-acquired the bus after BR was negated, and the line state
+		// change has been applied by another access, such as one made by the M68K itself. The
+		// bus isn't available to us until the time at which that occurred.
+		accessTimeCurrent = _m68kBusGrantLineStateNegatedTime;
 	}
 
 	// 3. Assert BR
@@ -719,6 +729,7 @@ bool MDBusArbiter::WriteZ80ToM68000(unsigned int m68kMemoryAccessLocation, Data 
 
 	// 1. If the VDP is currently requesting the bus, wait until it is finished, IE, until
 	//   BR is not asserted. (possible infinite delay)
+	bool waitedForBusRequest = _m68kBusRequestLineState;
 	if (_m68kBusRequestLineState)
 	{
 		lock.unlock();
@@ -759,6 +770,13 @@ bool MDBusArbiter::WriteZ80ToM68000(unsigned int m68kMemoryAccessLocation, Data 
 		}
 		_m68kBusGrantLineStateChangeTimeLatchEnable = false;
 		lock.lock();
+	}
+	else if (waitedForBusRequest && (_m68kBusGrantLineStateNegatedTime > accessTimeCurrent))
+	{
+		// The M68K has already re-acquired the bus after BR was negated, and the line state
+		// change has been applied by another access, such as one made by the M68K itself. The
+		// bus isn't available to us until the time at which that occurred.
+		accessTimeCurrent = _m68kBusGrantLineStateNegatedTime;
 	}
 
 	// 3. Assert BR
@@ -1360,6 +1378,10 @@ void MDBusArbiter::ApplyLineStateChange(LineID targetLine, const Data& lineData,
 		{
 			_m68kBusGrantLineStateChangeTimeLatch = accessTime;
 			_m68kBusGrantLineStateChangeTimeLatchEnable = false;
+		}
+		if (_m68kBusGrantLineState && !newLineState)
+		{
+			_m68kBusGrantLineStateNegatedTime = accessTime;
 		}
 		_m68kBusGrantLineState = newLineState;
 		break;
