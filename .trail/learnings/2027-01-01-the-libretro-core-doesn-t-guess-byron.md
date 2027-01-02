@@ -3,7 +3,7 @@ title: "The libretro core doesn't guess what the frontend is doing with the mous
 author: Byron
 date: 2027-01-01
 branch: linux-support
-cost: { minutes: 489, tokens: 2221734 }
+cost: { minutes: 575, tokens: 2623468 }
 id: l-0a9b4530
 scope: repo
 status: active
@@ -56,6 +56,11 @@ In the code: `System/DeviceContext.cpp` (`SharedExecutionThreadDevicesReachedEnd
 - The refresh rules come from a logic analyzer recording of a real console, because BlastEm's "2 cycles in every 128" only covers the cartridge.
 
 In the code: `Devices/MD1600IO/MDRefreshTimer.inl` (`GetAccessDelay`), `Devices/MD1600IO/MDBusArbiter.cpp` (`CalculateCELineStateMemory`), `Devices/M68000/M68000.cpp` (`PerformReadBusCycle`), and the DTACK, FC and VCLK mappings in `Data/Modules/Sega Mega Drive 1600.xml`.
+- Judge palette timing by where the dots land, not by how many there are. The game writes three colours per line and the VDP has only two hidden moments to accept them at the end of a line, so the third always lands in the left border.
+- Keep the memory refresh delays and the three 68000 timing fixes, although this scene had fewer dots without them. They follow measurements from a real console and the 68000 manual, and the old timing only looked better because its errors partly cancelled out.
+- Wait for real time after every timeslice, because one timeslice is one video frame (16.7ms). Waiting after 20ms meant two frames at once, which looked like 30 frames per second at the correct speed.
+
+In the code: `S315_5313::GetPixelClockTicksUntilNextAccessSlot` in `Devices/315-5313/S315-5313_Timing.cpp` has the slots. In H40, 0x140 and 0x142 appear at pixels 307 and 309 of the picture with borders, 0x1CE and 0x002 are hidden, and 0x012 is pixel 5. The speed limit is in `System::ExecuteThread` in `System/System.cpp`.
 
 ## Tried and ruled out
 - Comparing held keys with key events to find out if Game Focus is on. RetroArch always sends the event for releasing a key, so the first version stayed on after Game Focus was turned off. A second version worked with Scroll Lock, but not with another key or with "Auto Enable Game Focus".
@@ -75,6 +80,8 @@ In the code: `Devices/MD1600IO/MDRefreshTimer.inl` (`GetAccessDelay`), `Devices/
 - Suspending being switched off too early as the cause of late DMA releases: a log showed that it stayed on.
 - Letting every access start when the previous one ended, also between instructions: the 68000 fetches an extra word after a taken branch, so the timer ran ahead of real time, by more than 100 ms after a few frames. Pictures still looked plausible, so only printing the timer values showed it.
 - Taking interrupts one instruction later, to explain the stray dots in Sonic 3: it changed almost nothing.
+- Raising the water by changing the game's memory, to test the dots. Everything moves, and the background hides many of them, so it made the fixes look better than they are. Use a state saved while standing at the water.
+- Blaming the debugger windows for the low frame rate. They take about 0.3ms per frame, and it was the same without them.
 
 ## Watch out
 - RetroArch keeps F2, F3 and its other keys unless Game Focus is on, so Shift+F3 shows its FPS counter instead of running one frame. That isn't a bug in the core.
@@ -93,3 +100,5 @@ In the code: `BufferSizeIncrement` in `Support Libraries/HierarchicalStorage/Hie
 - A short delay in the suspected gap shows quickly if a theory about threads is right, but it has to be in the right thread. The first attempt delayed the main thread and showed nothing.
 - Frame 15860 of Titan Overdrive 2 differs between some runs, so a single different picture there doesn't point to a new change.
 - Comparing pictures after loading a state isn't enough to test saved timers, because games wait for the vertical blank and hide the difference. Compare the whole machine state, and check that the test fails when the timers aren't restored.
+- Counting dots by comparing neighbouring pixels misses the ones on a detailed background, such as just inside the left edge. Count them in the renderer of the VDP, where it handles a write to CRAM during a pixel.
+- The libretro core doesn't read states saved by the application, because its own have a header in front.

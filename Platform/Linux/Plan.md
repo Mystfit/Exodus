@@ -375,12 +375,30 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
       it's described on real consoles. The likely cause is that the processors are timed for each instruction, not each bus cycle, which
       the author has described as a limitation. Confirm that before planning a fix, because the fix would be a large project.
 - [x] **Delay the 68000 when memory is refreshed.** The bus arbiter has a timer for the cartridge and one for work RAM, and delays the 68000
-      with its DTACK line. The rules match all 923 bus cycles in a recording from a real console. The 68000 is about 3% slower in Sonic 3,
-      and measurements on a console were 1.5 to 3.7%. Still unknown: how refresh behaves during DMA, and on other models of the console.
+      with its DTACK line. The rules match all 923 bus cycles in a recording from a real console. The 68000 is 2.1% slower in Sonic 3, and
+      measurements on a console were 1.5 to 3.7%. Still unknown: how refresh behaves during DMA, and on other models of the console.
       The emulator is about 5% slower. This changes the timing of every game on all platforms.
-- [ ] Stray dots are still visible at the water line in Sonic 3. Its handler (`HInt3` in the public disassembly) writes three colors per line,
-      and they're meant to stay hidden in the left border. With the refresh delays, they appear in one column near the right edge instead of a
-      diagonal, so something else is still about 30 cycles early. Taking interrupts one instruction later made no difference.
+- [x] **Fix three errors in the timing of the 68000.** The delays were lost when it read extension words and exception vectors. `TST` didn't
+      count the time to read its operand. Acknowledging an interrupt takes 9 to 18 clocks, because it waits for the E clock, instead of 4. A
+      line interrupt on the last line now leaves about 62 clocks before the frame interrupt, instead of 70. Suspect this first if the bottom of
+      a game's picture is wrong.
+- [x] **Limit the speed after every frame.** The system only waited after every second frame, so a 60Hz screen often showed 30 different
+      pictures per second. It uses about 9% more processor time, because `PerformanceTimer` never sleeps if less than 15ms remain.
+- [ ] **Stray dots in the picture at the water line in Sonic 3.** Its handler (`HInt3` in the public disassembly) writes three colors per line. At
+      the end of a line, the VDP accepts them at pixels 307 and 309, then twice where they're hidden, then at pixel 5 of the next line,
+      counting from the left border. One column in the left border is therefore correct, and the ones at 307 and 309 mean that the writes are
+      too early. In a state saved at the first water of Angel Island, each frame has this many there:
+
+      | Version | Dots at 307 and 309 |
+      | --- | --- |
+      | Before the refresh delays | 4.4 |
+      | With the refresh delays | 19.4 |
+      | With the three fixes above | 12.5 |
+      | With both changes below, in a rough experiment | 0.9, and 1.4 just inside the left edge |
+
+      Both changes affect every game, so find the exact rules and agree on a design first:
+      - Take an interrupt one instruction later. On a real 68000 this depends on the instruction.
+      - Give each bus access of an instruction its own time. They all use the time at which the instruction starts.
 - [ ] The 68000 fetches one word too many after a taken branch, which it then discards. A real one doesn't. It has no effect on its speed, but
       there are more accesses than fit in the time, so they can't be used to measure time.
 - [ ] Loading a state leaks about 460 bytes. `MarshalSupport` doesn't destroy the values of a `std::map` after moving them, in
