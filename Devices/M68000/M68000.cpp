@@ -387,13 +387,37 @@ void M68000::RemoveReference(IBusInterface* target)
 double M68000::PushStackFrame(const M68000Long& pc, const M68000Word& sr, bool processingInstruction)
 {
 	// Push Group 1/2 exception stack frame
-	double delayTime = 0.0;
-	M68000Long stackPointer = GetSSP();
-	stackPointer -= pc.GetByteSize();
-	delayTime += WriteMemory(stackPointer, pc, FunctionCode::SupervisorData, pc, processingInstruction, 0, false, false);
-	stackPointer -= sr.GetByteSize();
-	delayTime += WriteMemory(stackPointer, sr, FunctionCode::SupervisorData, pc, processingInstruction, 0, false, false);
-	SetSSP(stackPointer);
+	double delayTime = WriteStackFramePCLowerWord(pc, processingInstruction);
+	delayTime += CompleteStackFrame(pc, sr, processingInstruction);
+	return delayTime;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// The M68000 doesn't write a group 1/2 exception stack frame in the order of its addresses. It
+// writes the lower word of the PC first, followed by the SR, and then the upper word of the PC.
+// For an interrupt, the lower word of the PC is written before the interrupt acknowledge cycle.
+// This is shown in the M68000 Users Manual, section 5.1.4, figure 5-11. The manual doesn't show
+// the order of the other two words. It comes from the circuit of the processor, which was traced
+// from photos of the chip for the Nuked MD project:
+// https://github.com/nukeykt/Nuked-MD
+//----------------------------------------------------------------------------------------------------------------------
+double M68000::WriteStackFramePCLowerWord(const M68000Long& pc, bool processingInstruction)
+{
+	// Note that the stack pointer isn't updated until the stack frame is completed
+	M68000Word pcLowerWord(pc.GetLowerBits(BITCOUNT_WORD));
+	M68000Long location = GetSSP() - pcLowerWord.GetByteSize();
+	return WriteMemory(location, pcLowerWord, FunctionCode::SupervisorData, pc, processingInstruction, 0, false, false);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+double M68000::CompleteStackFrame(const M68000Long& pc, const M68000Word& sr, bool processingInstruction)
+{
+	M68000Word pcUpperWord(pc.GetUpperBits(BITCOUNT_WORD));
+	M68000Long pcLocation = GetSSP() - pc.GetByteSize();
+	M68000Long srLocation = pcLocation - sr.GetByteSize();
+	double delayTime = WriteMemory(srLocation, sr, FunctionCode::SupervisorData, pc, processingInstruction, 0, false, false);
+	delayTime += WriteMemory(pcLocation, pcUpperWord, FunctionCode::SupervisorData, pc, processingInstruction, 0, false, false);
+	SetSSP(srLocation);
 	return delayTime;
 }
 
@@ -900,13 +924,11 @@ double M68000::ExecuteStep()
 		M68000Long interruptCycleAddress = 0xFFFFFFFF;
 		interruptCycleAddress.SetDataSegment(1, 3, _interruptPendingLevel);
 
-		// The interrupt acknowledge cycle begins after 6 idle clock cycles, and the bus cycle
-		// which writes the lower word of the PC to the stack. Note that we write the entire
-		// stack frame after the interrupt acknowledge cycle instead. The real processor has 4
-		// idle clock cycles at that point, so the last write is made at the correct time.
-		//##TODO## Write the lower word of the PC before the interrupt acknowledge cycle
-		static const unsigned int interruptAcknowledgeCycleStartTime = 10;
-		AdvanceBusTimeTo(interruptAcknowledgeCycleStartTime);
+		// The lower word of the PC is written to the stack before the interrupt acknowledge
+		// cycle. Refer to WriteStackFramePCLowerWord for more info.
+		static const unsigned int idleTimeBeforeStackFrame = 6;
+		AddBusIdleTime(idleTimeBeforeStackFrame);
+		additionalTime += WriteStackFramePCLowerWord(GetPC(), false);
 		double interruptAcknowledgeTime = GetNextBusCycleStartTime();
 
 		// Attempt to read the interrupt vector number from the bus by performing an
@@ -974,7 +996,9 @@ double M68000::ExecuteStep()
 		// Process the interrupt
 		if (!ExceptionDisabled(interruptVectorNumber))
 		{
-			additionalTime += PushStackFrame(GetPC(), GetSR(), false);
+			static const unsigned int idleTimeAfterInterruptAcknowledge = 4;
+			AddBusIdleTime(idleTimeAfterInterruptAcknowledge);
+			additionalTime += CompleteStackFrame(GetPC(), GetSR(), false);
 			SetSR_IPM(_interruptPendingLevel);
 			cyclesExecuted = ProcessException(interruptVectorNumber).cycles;
 			return CompleteExecuteStep(cyclesExecuted, additionalTime);

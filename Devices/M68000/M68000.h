@@ -101,6 +101,8 @@ public:
 
 	// Exception functions
 	double PushStackFrame(const M68000Long& pc, const M68000Word& sr, bool processingInstruction = true);
+	double WriteStackFramePCLowerWord(const M68000Long& pc, bool processingInstruction);
+	double CompleteStackFrame(const M68000Long& pc, const M68000Word& sr, bool processingInstruction);
 	double PushStackFrame(const M68000Long& pc, const M68000Word& sr, const M68000Word& instructionRegister, const M68000Long& accessAddress, bool read, bool processingInstruction, FunctionCode functionCode);
 	ExecuteTime ProcessException(Exceptions vector);
 	ExecuteTime GetExceptionProcessingTime(Exceptions vector) const;
