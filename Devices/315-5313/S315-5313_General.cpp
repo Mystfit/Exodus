@@ -972,6 +972,17 @@ void S315_5313::ExecuteTimeslice(double nanoseconds)
 			_renderThreadLaggingStateChange.wait(lock);
 		}
 	}
+
+	// Flag that we've reached the end of the timeslice, so that dependent devices can
+	// advance. If a DMA transfer is in progress, the DMA worker thread reports the progress
+	// of this device instead, as the bus is only released when the transfer is complete.
+	// Note that we need to hold the lock on workerThreadMutex here, so that the bus can't
+	// be granted between testing these flags and updating the progress.
+	workerThreadLock.lock();
+	if (!_busGranted || !_dmaTransferActive)
+	{
+		GetDeviceContext()->SetCurrentTimesliceProgress(_currentTimesliceLength);
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------

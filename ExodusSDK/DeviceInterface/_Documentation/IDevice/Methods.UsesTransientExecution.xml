@@ -12,6 +12,12 @@
       may occur at runtime. The system uses this function as a hint to help it optimize performance.
     </Paragraph>
     <Paragraph>
+      If a device which executes in timeslice mode returns true from this method, it must also report its own progress by calling the
+      SetCurrentTimesliceProgress method on the <PageRef PageName="ExodusSDK.DeviceInterface.IDeviceContext">IDeviceContext</PageRef> object.
+      This includes reporting when it has reached the end of each timeslice. The system doesn't do this when the ExecuteTimeslice method returns,
+      because the device may still be executing at that point.
+    </Paragraph>
+    <Paragraph>
       The <PageRef PageName="ExodusSDK.Device.Device">Device</PageRef> base class implements this method, and returns false by default. If a device
       derives from this base class, it doesn't need to implement this method unless it needs to call the <PageRef PageName="ExodusSDK.DeviceInterface.DeviceContext.SetTransientExecutionActive">SetTransientExecutionActive</PageRef>
       method.
