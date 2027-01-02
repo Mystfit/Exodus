@@ -387,6 +387,10 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
       branch is gone as well. 99.2% of the accesses in the SingleStepTests data are at exactly the same time. The rest are in `CHK`, `DIVS`
       and `DIVU`.
 - [x] **Sample the interrupt level before the end of an instruction.** A test ROM for this now gives the result of a real console.
+- [x] **Fix the times of Z80 instructions.** The ones with a `CB` or `ED` prefix were 4 clocks too short, `DAA` took no time, and `RES` was wrong.
+      All documented instructions except `IN` and `OUT` now have the length in the SingleStepTests data.
+- [x] **Release the Z80 bus at the end of a machine cycle** instead of an instruction. The music player of Titan Overdrive 2 relies on this. Its
+      scenes now appear within 3 frames of BlastEm, and were up to 159 frames early. The emulator is about 3% slower.
 - [ ] **Stray dots in the picture at the water line in Sonic 3.** Its handler (`HInt3` in the public disassembly) writes three colors per line. At
       the end of a line, the VDP accepts them at pixels 307 and 309, then twice where they're hidden, then at pixel 5 of the next line, then
       at pixel 21, counting from the left border. One column in the left border is therefore correct. Dots at 307 and 309 mean that the
@@ -398,14 +402,17 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
       | With the refresh delays | 19.4 | |
       | With the three timing fixes | 12.5 | |
       | With the bus access times and the interrupt sampling | 0.5 | 1.0 |
-      | With both changes below, in an experiment | 0.01 | 0 |
+      | With the Z80 bus release | 3.1 | 0 |
+      | With the change below as well, in an experiment | 0.01 | 0 |
 
-      Two causes are left. Find the exact rules, and agree on them first, because both affect every game:
-      - The Z80 only releases the bus at the end of an instruction. A real one does it at the end of a machine cycle. The handler asks for the
-        bus and then polls it. If the first poll fails, everything is about 30 clocks later. That's where the dots at pixel 21 come from.
-      - The refresh of the cartridge only delays an access which starts within 4 clocks. The recording from a real console doesn't show if that's
-        right, because its code never leaves the bus idle. The delay loop of the handler does. With a limit of 6 clocks, the handler gains 0.7
-        clocks per line instead of 1.7, and the dots at 307 and 309 disappear.
+      One cause is left. Find the exact rule, and agree on it first, because it affects every game. The refresh of the cartridge only delays an
+      access which starts within 4 clocks. The recording from a real console doesn't show if that's right, because its code never leaves the
+      bus idle. The delay loop of the handler does. With a limit of 6 clocks, the handler gains 0.7 clocks per line instead of 1.7, and the
+      dots at 307 and 309 disappear.
+- [ ] The Z80 doesn't implement `IN`, `OUT` and several undocumented instructions. Delays from the memory are counted in the last machine cycle of
+      an instruction, which is wrong for ones like `LDI`. While it's halted, it responds after 1 clock instead of 4.
+- [ ] A Z80 write to the 68000 bus during a DMA can still cause a rollback. Titan Overdrive 2 had 20 to 40 with only the new instruction times, and
+      none with all of the Z80 changes.
 - [ ] `Scc` and `MOVE from SR` don't read their target before they write to it, and `MOVEM` from memory doesn't read one word too many. Only the
       time is added.
 - [ ] Some instructions take the wrong total time, compared with the SingleStepTests data: `EOR` to memory, `TRAP`, `MOVE from SR`, `CHK`, `DIVS`,

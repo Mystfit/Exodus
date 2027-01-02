@@ -3,7 +3,7 @@ title: "The libretro core doesn't guess what the frontend is doing with the mous
 author: Byron
 date: 2027-01-01
 branch: linux-support
-cost: { minutes: 695, tokens: 3484768 }
+cost: { minutes: 776, tokens: 3922105 }
 id: l-0a9b4530
 scope: repo
 status: active
@@ -65,6 +65,9 @@ In the code: `S315_5313::GetPixelClockTicksUntilNextAccessSlot` in `Devices/315-
 - Dots at the left edge mean the writes are late, and only happen when the Z80 bus poll needs a second try. Dots at the right edge mean they're early, and grow towards the last lines because the loop runs slightly too fast.
 
 In the code: `Devices/Z80/Z80.cpp` (`ApplyLineStateChange` grants BUSREQ at the end of an instruction), `Devices/MD1600IO/MDRefreshTimer.inl` (`GetCartridgeDelayInClockCycles`, the `BusCycleLength` limit).
+- Each Z80 instruction lists its machine cycles instead of a total time, because the bus is released at the end of a machine cycle and the total can't tell where that is.
+- The Z80 posts its bus grant as soon as it gets the request, if that falls in an instruction it has already run. Waiting for its next step is too late, because the 68000 may have polled by then.
+- The arbiter looks up only the Z80 grant line at the exact time of a 68000 access. The other lines stay at the start of the instruction, because the VDP drives them from another thread and the result would depend on thread timing.
 
 ## Tried and ruled out
 - Comparing held keys with key events to find out if Game Focus is on. RetroArch always sends the event for releasing a key, so the first version stayed on after Game Focus was turned off. A second version worked with Scroll Lock, but not with another key or with "Auto Enable Game Focus".
@@ -87,6 +90,8 @@ In the code: `Devices/Z80/Z80.cpp` (`ApplyLineStateChange` grants BUSREQ at the 
 - Raising the water by changing the game's memory, to test the dots. Everything moves, and the background hides many of them, so it made the fixes look better than they are. Use a state saved while standing at the water.
 - Blaming the debugger windows for the low frame rate. They take about 0.3ms per frame, and it was the same without them.
 - Fixing only one of the two: with only the faster bus release, the dots at the right edge get worse. With only the longer refresh limit, the ones at the left edge do.
+- Changing only the Z80: the dots stayed, because the arbiter ignored a grant between the start of the 68000 instruction and its bus access.
+- Keeping the old instruction totals: bytes with a CB or ED prefix were 4 clocks short, so machine cycles couldn't add up.
 
 ## Watch out
 - RetroArch keeps F2, F3 and its other keys unless Game Focus is on, so Shift+F3 shows its FPS counter instead of running one frame. That isn't a bug in the core.
@@ -108,3 +113,7 @@ In the code: `BufferSizeIncrement` in `Support Libraries/HierarchicalStorage/Hie
 - Counting dots by comparing neighbouring pixels misses the ones on a detailed background, such as just inside the left edge. Count them in the renderer of the VDP, where it handles a write to CRAM during a pixel.
 - The libretro core doesn't read states saved by the application, because its own have a header in front.
 - The console recording behind the refresh rules never leaves the bus idle, so it fits any limit from 3.5 to 6 clocks. It can't prove which one is right.
+- The music player of Titan Overdrive 2 depends on exact Z80 timing, so the frame where a scene appears is a good test. BlastEm's libretro core runs in the same test program and gives the reference times. Compare times only, never copy its code.
+- A test which saves during normal play never catches the Z80 in the middle of an instruction. Use a ROM which takes the bus all the time.
+
+In the code: `CompleteStep` and `AcknowledgeBusRequestDuringLastStep` in `Devices/Z80/Z80.cpp`; `ExecuteTime` in `Devices/Z80/ExecuteTime.h`; `GetZ80BusGrantLineStateAtTime` in `Devices/MD1600IO/MDBusArbiter.cpp`.
