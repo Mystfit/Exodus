@@ -123,6 +123,7 @@ private:
 	void ExecuteWorkerThreadStep();
 	void ExecuteWorkerThreadStepWithDependencies();
 	static void ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(DeviceContext* device1, DeviceContext* device2);
+	static bool SharedExecutionThreadDevicesReachedEndOfTimeslice(DeviceContext* device1, DeviceContext* device2);
 	void ExecuteWorkerThreadStepSharedExecutionThreadSpinoff();
 	void ExecuteWorkerThreadTimeslice();
 	void ExecuteWorkerThreadTimesliceWithDependencies();

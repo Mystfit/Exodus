@@ -661,11 +661,11 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 		}
 
 		// Advance all devices which are executing within this combined execution thread to
-		// the end of the current timeslice
+		// the end of the current timeslice. Note that this also waits for the device which
+		// is running in the spinoff execution thread, if there is one.
 		unsigned int device1DependentTargetCount = (unsigned int)device1->_deviceDependencies.size();
 		unsigned int device2DependentTargetCount = (unsigned int)device2->_deviceDependencies.size();
-		while ((!device1->_sharedExecuteThreadSpinoffActive && ((device1->_currentTimesliceProgress < device1->_timeslice) || (device2->_currentTimesliceProgress < device2->_timeslice)))
-		  || (device1->_sharedExecuteThreadSpinoffActive && (device1->_currentSharedExecuteThreadOwner->_currentTimesliceProgress < device1->_currentSharedExecuteThreadOwner->_timeslice)))
+		while (!SharedExecutionThreadDevicesReachedEndOfTimeslice(device1, device2))
 		{
 			// Advance the first device in this execution thread a single step, if it is
 			// not currently executing in a spinoff thread.
@@ -734,18 +734,6 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 					}
 				}
 			}
-		}
-
-		// Ensure the second device in this execution thread is fully advanced to the end
-		// of its timeslice, even if it is currently running in a spinoff execution thread.
-		if (device1->_sharedExecuteThreadSpinoffActive)
-		{
-			lock1.lock();
-			while (device1->_sharedExecuteThreadSpinoffActive && (!device1->_sharedExecuteThreadSpinoffPaused || device1->_sharedExecuteThreadSpinoffRejoinRequested))
-			{
-				device1->_sharedExecuteThreadSpinoffStoppedOrPaused.wait(lock1);
-			}
-			lock1.unlock();
 		}
 
 		// Set the remainingTime variable and call NotifyAfterExecuteStepFinishedTimeslice
@@ -819,6 +807,40 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 	device2->_executeThreadRunningState = false;
 	device1->_executeThreadStopped.notify_all();
 	device2->_executeThreadStopped.notify_all();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool DeviceContext::SharedExecutionThreadDevicesReachedEndOfTimeslice(DeviceContext* device1, DeviceContext* device2)
+{
+	if (device1->_sharedExecuteThreadSpinoffActive)
+	{
+		// If the device which is executing in the main execution thread hasn't reached the
+		// end of its timeslice, there is more work for the main execution thread to do.
+		if (device1->_currentSharedExecuteThreadOwner->_currentTimesliceProgress < device1->_currentSharedExecuteThreadOwner->_timeslice)
+		{
+			return false;
+		}
+
+		// Wait for the spinoff thread to either advance its device to the end of the
+		// timeslice, or to rejoin the main execution thread.
+		std::unique_lock<std::mutex> lock(device1->_executeThreadMutex);
+		while (device1->_sharedExecuteThreadSpinoffActive && (!device1->_sharedExecuteThreadSpinoffPaused || device1->_sharedExecuteThreadSpinoffRejoinRequested))
+		{
+			device1->_sharedExecuteThreadSpinoffStoppedOrPaused.wait(lock);
+		}
+
+		// If the spinoff thread is still active, both devices have reached the end of the
+		// timeslice.
+		if (device1->_sharedExecuteThreadSpinoffActive)
+		{
+			return true;
+		}
+	}
+
+	// Both devices are executing in the main execution thread. Note that if the spinoff
+	// thread has only just rejoined, its device may not have reached the end of the
+	// timeslice yet, in which case the main execution thread needs to advance it.
+	return (device1->_currentTimesliceProgress >= device1->_timeslice) && (device2->_currentTimesliceProgress >= device2->_timeslice);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
