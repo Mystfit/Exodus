@@ -87,7 +87,7 @@ void EffectiveAddress::BuildAddressIndirectDisplace(Bitcount size, const M68000L
 	_reg = reg;
 
 	_displacement.Resize(BITCOUNT_WORD);
-	cpu->ReadMemory(location, _displacement, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false);
+	cpu->AddPendingAccessTime(cpu->ReadMemory(location, _displacement, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -99,7 +99,7 @@ void EffectiveAddress::BuildAddressIndirectIndex(Bitcount size, const M68000Long
 	_reg = reg;
 
 	M68000Word temp;
-	cpu->ReadMemory(location, temp, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false);
+	cpu->AddPendingAccessTime(cpu->ReadMemory(location, temp, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
 
 	//	-----------------------------------------------------------------
 	//	|15 |14 |13 |12 |11 |10 | 9 | 8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
@@ -128,7 +128,7 @@ void EffectiveAddress::BuildAbsoluteAddressWord(Bitcount size, const M68000Long&
 	_mode = Mode::ABSWord;
 
 	_address.Resize(BITCOUNT_WORD);
-	cpu->ReadMemory(location, _address, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false);
+	cpu->AddPendingAccessTime(cpu->ReadMemory(location, _address, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -139,7 +139,7 @@ void EffectiveAddress::BuildAbsoluteAddressLong(Bitcount size, const M68000Long&
 	_mode = Mode::ABSLong;
 
 	_address.Resize(BITCOUNT_LONG);
-	cpu->ReadMemory(location, _address, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false);
+	cpu->AddPendingAccessTime(cpu->ReadMemory(location, _address, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -157,7 +157,7 @@ void EffectiveAddress::BuildPCIndirectDisplace(Bitcount size, const M68000Long& 
 	_savedPC = location;
 
 	_displacement.Resize(BITCOUNT_WORD);
-	cpu->ReadMemory(location, _displacement, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false);
+	cpu->AddPendingAccessTime(cpu->ReadMemory(location, _displacement, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -175,7 +175,7 @@ void EffectiveAddress::BuildPCIndirectIndex(Bitcount size, const M68000Long& loc
 	_savedPC = location;
 
 	M68000Word temp;
-	cpu->ReadMemory(location, temp, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false);
+	cpu->AddPendingAccessTime(cpu->ReadMemory(location, temp, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
 
 	//	-----------------------------------------------------------------
 	//	|15 |14 |13 |12 |11 |10 | 9 | 8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
@@ -210,7 +210,7 @@ void EffectiveAddress::BuildImmediateData(Bitcount size, const M68000Long& locat
 	{
 		tempLocation += 1;
 	}
-	cpu->ReadMemory(tempLocation, _data, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false);
+	cpu->AddPendingAccessTime(cpu->ReadMemory(tempLocation, _data, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
 }
 
 //----------------------------------------------------------------------------------------------------------------------
