@@ -203,7 +203,7 @@ public:
 		{
 			_size = BITCOUNT_LONG;
 		}
-		cpu->AddPendingAccessTime(cpu->ReadMemory(location + GetInstructionSize(), _mask, cpu->GetFunctionCode(true), transparent, location + GetInstructionSize(), true, GetInstructionRegister(), false, false));
+		cpu->ReadExtensionData(location + GetInstructionSize(), _mask, transparent);
 		AddInstructionSize(_mask.GetByteSize());
 
 		_memoryToRegisters = (data.GetBit(10));
@@ -292,6 +292,12 @@ public:
 			_target.GetAddress(cpu, address);
 		}
 
+		if (_target.UsesIndexRegister())
+		{
+			_target.AddAddressCalculationTime(cpu);
+		}
+		cpu->CompleteExtensionWordFetch();
+
 		// Loop through the list of registers and perform the operation on each entry
 		for (std::vector<EffectiveAddress>::const_iterator i = _registers.begin(); i != _registers.end(); ++i)
 		{
@@ -328,6 +334,13 @@ public:
 		if (_target.GetAddressMode() == EffectiveAddress::Mode::AddRegDirect)
 		{
 			_target.Write(cpu, address, GetInstructionRegister());
+		}
+
+		// One more word is read from memory after the last register, which isn't used.
+		//##TODO## Perform this read. We only add the time it takes here.
+		if (_memoryToRegisters)
+		{
+			cpu->AddBusIdleTime(M68000::BusCycleLength);
 		}
 
 		// Adjust the PC and return the execution time

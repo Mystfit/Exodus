@@ -56,6 +56,9 @@ public:
 		// Toggle the external RESET line state, to reset external devices.
 		cpu->TriggerExternalReset(resetBeginTime, resetEndTime);
 
+		// The next instruction is prefetched when the reset line has been negated
+		cpu->AddBusIdleTime(resetLineAssertCycles);
+
 		// Adjust the PC and return the execution time
 		cpu->SetPC(location + GetInstructionSize());
 		return GetExecuteCycleCount() + additionalCycles;

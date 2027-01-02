@@ -266,7 +266,7 @@ IBusInterface::AccessResult MDBusArbiter::ReadInterface(unsigned int interfaceNu
 	IBusInterface::AccessResult accessResult(true);
 
 	// Apply any changes to the line state that are pending at this time
-	ApplyPendingLineStateChanges(accessTime);
+	ApplyPendingLineStateChangesBeforeAccess(caller, accessTime);
 
 	switch ((MemoryInterface)interfaceNumber)
 	{
@@ -479,7 +479,7 @@ IBusInterface::AccessResult MDBusArbiter::WriteInterface(unsigned int interfaceN
 	IBusInterface::AccessResult accessResult(true);
 
 	// Apply any changes to the line state that are pending at this time
-	ApplyPendingLineStateChanges(accessTime);
+	ApplyPendingLineStateChangesBeforeAccess(caller, accessTime);
 
 	switch ((MemoryInterface)interfaceNumber)
 	{
@@ -1484,6 +1484,17 @@ void MDBusArbiter::ApplyPendingLineStateChanges(double accessTime)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+void MDBusArbiter::ApplyPendingLineStateChangesBeforeAccess(IDeviceContext* caller, double accessTime)
+{
+	// A device can make an access at a later time than the progress it has reported, if it
+	// performs several bus cycles in a single step. Other devices only know about the reported
+	// progress, and can still change our input lines up to that time. If we applied the line
+	// state changes up to the access time here, we'd need a rollback for each of these changes.
+	double callerProgress = caller->GetCurrentTimesliceProgress();
+	ApplyPendingLineStateChanges((accessTime < callerProgress)? accessTime: callerProgress);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 bool MDBusArbiter::AdvanceUntilPendingLineStateChangeApplied(IDeviceContext* caller, double accessTime, unsigned int accessContext, LineID targetLine, Data targetLineState, double& lineStateReachedTime)
 {
 	std::unique_lock<std::mutex> lock(_lineMutex);
@@ -1691,14 +1702,6 @@ void MDBusArbiter::LoadState(IHierarchicalStorageNode& node)
 		{
 			refreshTimerState.workRAMLastRefreshStart = (*i)->ExtractData<double>();
 		}
-		else if ((*i)->GetName() == L"LastBusCycleEnd")
-		{
-			refreshTimerState.lastBusCycleEnd = (*i)->ExtractData<double>();
-		}
-		else if ((*i)->GetName() == L"LastDelayedAccessTime")
-		{
-			refreshTimerState.lastDelayedAccessTime = (*i)->ExtractData<double>();
-		}
 		// Restore the lineAccessBuffer state
 		else if ((*i)->GetName() == L"LineAccessBuffer")
 		{
@@ -1766,8 +1769,6 @@ void MDBusArbiter::SaveState(IHierarchicalStorageNode& node) const
 	node.CreateChild(L"LastTimesliceLength", _lastTimesliceLength);
 	node.CreateChild(L"CartridgeLastRefreshStart", _refreshTimer.GetState().cartridgeLastRefreshStart);
 	node.CreateChild(L"WorkRAMLastRefreshStart", _refreshTimer.GetState().workRAMLastRefreshStart);
-	node.CreateChild(L"LastBusCycleEnd", _refreshTimer.GetState().lastBusCycleEnd);
-	node.CreateChild(L"LastDelayedAccessTime", _refreshTimer.GetState().lastDelayedAccessTime);
 
 	// Save the lineAccessBuffer state
 	if (_lineAccessPending)

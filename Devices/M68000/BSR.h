@@ -63,7 +63,13 @@ public:
 		additionalTime += _source.Read(cpu, offset, GetInstructionRegister());
 		newPC = _source.GetSavedPC() + M68000Long(offset.SignExtend(BITCOUNT_LONG));
 		returnAddress = location + GetInstructionSize();
-		_target.Write(cpu, returnAddress, GetInstructionRegister());
+
+		// The return address is written before either word is read from the new location. A
+		// displacement in an extension word isn't replaced in the prefetch queue.
+		static const unsigned int addressCalculationTime = 2;
+		cpu->AddBusIdleTime(addressCalculationTime);
+		cpu->PostponeExtensionWordFetch();
+		additionalTime += _target.WriteBeforePrefetch(cpu, returnAddress, GetInstructionRegister());
 		cpu->PushCallStack(cpu->GetPC().GetData(), newPC.GetData(), returnAddress.GetData(), L"BSR");
 
 		// Return the execution time

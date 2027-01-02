@@ -40,6 +40,7 @@ public:
 	inline EffectiveAddress();
 
 	// Decode functions
+	void DecodeAddressMode(unsigned int reg, unsigned int mode, Bitcount size, const M68000Long& location);
 	void Decode(unsigned int reg, unsigned int mode, Bitcount size, const M68000Long& location, M68000* cpu, bool transparent, const M68000Word& instructionRegister);
 	inline void BuildDataDirect(Bitcount size, const M68000Long& location, unsigned int reg);
 	inline void BuildAddressDirect(Bitcount size, const M68000Long& location, unsigned int reg);
@@ -68,11 +69,15 @@ public:
 	inline unsigned int ExtensionSize();
 	inline ExecuteTime DecodeTime();
 	inline Mode GetAddressMode() const;
+	inline bool IsInMemory() const;
+	inline bool UsesIndexRegister() const;
 
 	// Data transfer
-	double Read(M68000* cpu, Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress = false, bool rmwCycleFirstOperation = false) const;
+	double Read(M68000* cpu, Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress = false, bool rmwCycleFirstOperation = false, bool addressAlreadyCalculated = false) const;
 	double Write(M68000* cpu, const Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress = false, bool rmwCycleFirstOperation = false, bool dataUnmodifiedFromMemoryRead = false, unsigned int sourceMemoryAddress = 0, unsigned int sourceMemorySize = 0) const;
-	double ReadWithoutAdjustingAddress(M68000* cpu, Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress = false, bool rmwCycleFirstOperation = false) const;
+	double WriteBeforePrefetch(M68000* cpu, const Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress = false, bool rmwCycleFirstOperation = false, bool dataUnmodifiedFromMemoryRead = false, unsigned int sourceMemoryAddress = 0, unsigned int sourceMemorySize = 0) const;
+	double ReadWithoutAdjustingAddress(M68000* cpu, Data& target, const M68000Word& instructionRegister, bool rmwCycleInProgress = false, bool rmwCycleFirstOperation = false, bool addressAlreadyCalculated = false) const;
+	void AddAddressCalculationTime(M68000* cpu) const;
 	bool IsTargetUnmodifiedFromMemoryRead(M68000* cpu, Bitcount readSize, unsigned int& sourceMemoryAddress) const;
 	unsigned int GetTargetOriginalMemoryReadSize(M68000* cpu, Bitcount readBitcount) const;
 	bool IsTargetUnmodifiedFromMemoryReadV2(M68000* cpu, unsigned int& sourceMemoryAddress, bool& dataIsOffset, unsigned int& offsetBaseAddress, unsigned int& dataSize) const;
@@ -82,6 +87,10 @@ public:
 	std::wstring DisassembleImmediateAsPCDisplacement(const M68000::LabelSubstitutionSettings& labelSettings) const;
 	std::wstring DisassembleImmediateAsPCDisplacementTargetAddressString() const;
 	void AddLabelTargetsToSet(std::set<unsigned int>& labelTargetLocations) const;
+
+private:
+	// Data transfer
+	void PrepareToRead(M68000* cpu, bool addressAlreadyCalculated) const;
 
 private:
 	// Extension word size tables

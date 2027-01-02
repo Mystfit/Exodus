@@ -97,6 +97,9 @@ public:
 
 		// Perform the operation
 		_source.GetAddress(cpu, result);
+		_source.AddAddressCalculationTime(cpu);
+		cpu->CompleteExtensionWordFetch();
+		_source.AddAddressCalculationTime(cpu);
 		additionalTime += _target.Write(cpu, result, GetInstructionRegister(), false, false, dataUnmodified, _targetReadFromAddress, dataSize);
 
 		// Adjust the PC and return the execution time

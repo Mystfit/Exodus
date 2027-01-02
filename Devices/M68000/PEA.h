@@ -85,7 +85,17 @@ public:
 
 		// Perform the operation
 		_source.GetAddress(cpu, result);
-		additionalTime += _target.Write(cpu, result, GetInstructionRegister());
+		if ((_source.GetAddressMode() == EffectiveAddress::Mode::ABSWord) || (_source.GetAddressMode() == EffectiveAddress::Mode::ABSLong))
+		{
+			additionalTime += _target.WriteBeforePrefetch(cpu, result, GetInstructionRegister());
+		}
+		else
+		{
+			_source.AddAddressCalculationTime(cpu);
+			cpu->CompleteExtensionWordFetch();
+			_source.AddAddressCalculationTime(cpu);
+			additionalTime += _target.Write(cpu, result, GetInstructionRegister());
+		}
 
 		// Adjust the PC and return the execution time
 		cpu->SetPC(location + GetInstructionSize());

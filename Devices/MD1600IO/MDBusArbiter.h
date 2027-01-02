@@ -82,6 +82,7 @@ private:
 	// Line functions
 	void ApplyLineStateChange(LineID targetLine, const Data& lineData, double accessTime);
 	void ApplyPendingLineStateChanges(double accessTime);
+	void ApplyPendingLineStateChangesBeforeAccess(IDeviceContext* caller, double accessTime);
 	bool AdvanceUntilPendingLineStateChangeApplied(IDeviceContext* caller, double accessTime, unsigned int accessContext, LineID targetLine, Data targetLineState, double& lineStateReachedTime);
 
 private:

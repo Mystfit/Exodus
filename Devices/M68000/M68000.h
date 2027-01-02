@@ -3,8 +3,10 @@ Description:
 This core emulates the Motorola M68000 CPU.
 
 Known Inaccuracies:
--Opcodes are executed in a single indivisible step, with all bus access for that opcode
-occurring at the same logical unit of time.
+-Opcodes are executed in a single indivisible step. Each bus access within the opcode is
+made at the correct time, but any response from other devices which arrives while the
+opcode is being executed, such as a change to one of our input lines, isn't processed until
+the next opcode.
 -Group 0 exceptions don't interrupt the current execution of an opcode, and are not taken
 until the next opcode is being fetched. This means that a group 0 exception might not
 always execute within 2 cycles as it would on real hardware, and the processor may
@@ -18,8 +20,6 @@ Disassembly and debugging features to add:
 modified.
 
 Things to do:
--Implement correct support for the 2-word prefetch pipeline. We now have a very detailed
-reference for this in 68kPrefetch.htm.
 -Check our savestate functions again. I'm pretty sure we're leaving some exception
 related data out. Check processorState as well.
 -Implement support for the undefined N flag state in the CHK instruction
@@ -212,6 +212,18 @@ public:
 	// Special operation functions
 	void TriggerExternalReset(double resetTimeBegin, double resetTimeEnd);
 
+	// Bus timing functions
+	void AddBusIdleTime(unsigned int clockCycles);
+	void AdvanceBusTimeTo(unsigned int clockCyclesSinceStart);
+
+	// Prefetch functions
+	void ReadExtensionData(const M68000Long& location, Data& data, bool transparent);
+	void CompleteExtensionWordFetch();
+	void PostponeExtensionWordFetch();
+	void PrefetchNextInstruction();
+	void PrefetchBranchTarget(const M68000Long& location);
+	void RestartPrefetch(const M68000Long& location, unsigned int idleClockCycles);
+
 	// Memory access functions
 	FunctionCode GetFunctionCode(bool programReference) const;
 	void AddPendingAccessTime(double accessTime);
@@ -301,9 +313,39 @@ private:
 	// Execute functions
 	double CompleteExecuteStep(unsigned int cyclesExecuted, double additionalTime);
 
+	// Bus timing functions
+	double GetNextBusCycleStartTime() const;
+	void AddBusCycleTime(double delayTime);
+
+	// Prefetch functions
+	void EmptyPrefetchQueue(const M68000Long& location);
+	void FetchPrefetchQueueWord();
+	M68000Word TakePrefetchQueueWord();
+	void CompletePrefetchAfterInstruction(unsigned int cyclesExecuted);
+
 	// Memory access functions
-	IBusInterface::AccessResult PerformReadBusCycle(unsigned int location, Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext);
-	IBusInterface::AccessResult PerformWriteBusCycle(unsigned int location, const Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext);
+	IBusInterface::AccessResult PerformReadBusCycle(unsigned int location, Data& data, CalculateCELineStateContext& ceLineStateContext);
+	IBusInterface::AccessResult PerformWriteBusCycle(unsigned int location, const Data& data, CalculateCELineStateContext& ceLineStateContext);
+
+public:
+	// The number of clock cycles in a bus cycle, before any wait states are added
+	static const unsigned int BusCycleLength = 4;
+
+	// The number of clock cycles before the stack frame is written for most exceptions
+	static const unsigned int ExceptionIdleTime = 4;
+
+private:
+	// The number of clock cycles from the start of a bus cycle until the data is transferred.
+	// According to the M68000 Users Manual, section 5.1, data is latched at the end of state 6
+	// in a read cycle, which is half a clock cycle later than the time we use here. We always
+	// make accesses on a whole clock cycle. In a write cycle, the data strobes are negated
+	// when state 7 begins, and the data is held until the end of the cycle. Devices take the
+	// data when the strobes are negated, so the write has taken effect when the cycle ends.
+	static const unsigned int BusCycleReadTime = 3;
+	static const unsigned int BusCycleWriteTime = 4;
+
+	// The number of words which are read ahead of the current instruction
+	static const unsigned int PrefetchQueueSize = 2;
 
 private:
 	// Bus interface
@@ -313,6 +355,12 @@ private:
 	// Cycle counters
 	uint64_t _currentCycle = 0;
 	double _currentTime = 0;
+
+	// The time which has been used by bus cycles, and any idle time between them, since the
+	// start of the current step. Delays are counted separately, because they aren't always a
+	// whole number of clock cycles.
+	unsigned int _busClockCycles = 0;
+	double _busDelayTime = 0;
 
 	// The execution time of memory accesses in the current step which were made by functions
 	// that don't return it, such as when reading the extension words of an instruction
@@ -350,12 +398,19 @@ private:
 	State _bprocessorState;
 	mutable M68000Word _lastReadBusData;
 	M68000Word _blastReadBusData;
-	bool _wordIsPrefetched;
-	bool _bwordIsPrecached;
-	M68000Word _prefetchedWord;
-	M68000Word _bprefetchedWord;
-	M68000Long _prefetchedWordAddress;
-	M68000Long _bprefetchedWordAddress;
+
+	// Prefetch queue. This holds the words which have been read ahead of the instruction that's
+	// being executed. The words follow each other in memory, beginning with the word at
+	// _prefetchQueueAddress. Between instructions, the queue holds the opcode of the next
+	// instruction, and the word after it.
+	M68000Word _prefetchQueue[PrefetchQueueSize];
+	M68000Word _bprefetchQueue[PrefetchQueueSize];
+	M68000Long _prefetchQueueAddress;
+	M68000Long _bprefetchQueueAddress;
+	unsigned int _prefetchQueueWordCount = 0;
+	unsigned int _bprefetchQueueWordCount = 0;
+	bool _extensionWordFetchPending = false;
+
 	bool _powerOnDelayPending;
 	bool _bpowerOnDelayPending;
 

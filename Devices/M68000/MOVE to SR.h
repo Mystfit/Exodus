@@ -53,6 +53,8 @@ public:
 
 		// Perform the operation
 		additionalTime += _source.Read(cpu, result, GetInstructionRegister());
+		static const unsigned int operationTime = 4;
+		cpu->RestartPrefetch(location + GetInstructionSize(), operationTime);
 		cpu->SetSR(result);
 
 		// Adjust the PC and return the execution time

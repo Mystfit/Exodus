@@ -165,7 +165,18 @@ public:
 
 		_source.Decode(data.GetDataSegment(0, 3), data.GetDataSegment(3, 3), _size, location + GetInstructionSize(), cpu, transparent, GetInstructionRegister());
 		AddInstructionSize(_source.ExtensionSize());
-		_target.Decode(data.GetDataSegment(9, 3), data.GetDataSegment(6, 3), _size, location + GetInstructionSize(), cpu, transparent, GetInstructionRegister());
+
+		// The extension words for the destination are read from the prefetch queue after the
+		// source has been read, so we only determine the address mode here. When we're not
+		// executing the instruction, this order doesn't matter.
+		if (transparent)
+		{
+			DecodeTarget(cpu, location + GetInstructionSize(), data, transparent);
+		}
+		else
+		{
+			_target.DecodeAddressMode(data.GetDataSegment(9, 3), data.GetDataSegment(6, 3), _size, location + GetInstructionSize());
+		}
 		AddInstructionSize(_target.ExtensionSize());
 		AddExecuteCycleCount(GetExecuteTime(_source.GetAddressMode(), _target.GetAddressMode(), _size));
 	}
@@ -208,6 +219,19 @@ public:
 		// The HV counter will increment between the reads, which will allow the order the
 		// words are read in to be determined.
 		additionalTime += _source.Read(cpu, result, GetInstructionRegister());
+		DecodeTarget(cpu, location + GetInstructionSize() - _target.ExtensionSize(), GetInstructionRegister(), false);
+
+		// Note that the next instruction is prefetched after the result has been written,
+		// unless the destination address is pre-decremented.
+		if (_target.UsesIndexRegister())
+		{
+			_target.AddAddressCalculationTime(cpu);
+		}
+		else if ((_target.GetAddressMode() == EffectiveAddress::Mode::ABSLong) && _source.IsInMemory())
+		{
+			// In this case, the result is written before the last extension word is replaced
+			cpu->PostponeExtensionWordFetch();
+		}
 		if ((_target.GetAddressMode() == EffectiveAddress::Mode::AddRegIndirectPreDec) && (_size == BITCOUNT_LONG))
 		{
 			M68000Word lower(result.GetLowerBits(BITCOUNT_WORD));
@@ -215,9 +239,13 @@ public:
 			additionalTime += _target.Write(cpu, lower, GetInstructionRegister());
 			additionalTime += _target.Write(cpu, upper, GetInstructionRegister());
 		}
+		else if (_target.GetAddressMode() == EffectiveAddress::Mode::AddRegIndirectPreDec)
+		{
+			additionalTime += _target.Write(cpu, result, GetInstructionRegister());
+		}
 		else
 		{
-			additionalTime += _target.Write(cpu, result, GetInstructionRegister(), false, false, _sourceIsUnmodifiedFromAddress, _sourceReadFromAddress, _sourceReadFromAddressSize);
+			additionalTime += _target.WriteBeforePrefetch(cpu, result, GetInstructionRegister(), false, false, _sourceIsUnmodifiedFromAddress, _sourceReadFromAddress, _sourceReadFromAddressSize);
 		}
 
 		// Set the flag results
@@ -238,8 +266,14 @@ public:
 	}
 
 private:
+	void DecodeTarget(M68000* cpu, const M68000Long& location, const M68000Word& data, bool transparent) const
+	{
+		_target.Decode(data.GetDataSegment(9, 3), data.GetDataSegment(6, 3), _size, location, cpu, transparent, GetInstructionRegister());
+	}
+
+private:
 	EffectiveAddress _source;
-	EffectiveAddress _target;
+	mutable EffectiveAddress _target;
 	Bitcount _size;
 };
 

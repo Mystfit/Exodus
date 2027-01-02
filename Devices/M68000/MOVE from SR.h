@@ -63,6 +63,15 @@ public:
 
 		// Perform the operation
 		result = cpu->GetSR();
+		//##TODO## Read the target before writing to it. This is described in the M68000
+		// Programmer's Reference Manual for MOVE from SR, and occurs for Scc as well. For now,
+		// we only add the time it takes.
+		if (_target.IsInMemory())
+		{
+			_target.AddAddressCalculationTime(cpu);
+			cpu->CompleteExtensionWordFetch();
+			cpu->AddBusIdleTime(M68000::BusCycleLength);
+		}
 		additionalTime += _target.Write(cpu, result, GetInstructionRegister());
 
 		// Adjust the PC and return the execution time

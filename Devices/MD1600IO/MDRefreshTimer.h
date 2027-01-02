@@ -25,8 +25,6 @@ public:
 	{
 		double cartridgeLastRefreshStart = 0.0;
 		double workRAMLastRefreshStart = 0.0;
-		double lastBusCycleEnd = 0.0;
-		double lastDelayedAccessTime = 0.0;
 	};
 
 public:

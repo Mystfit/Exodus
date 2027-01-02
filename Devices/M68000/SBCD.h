@@ -54,7 +54,7 @@ public:
 
 		// Perform the operation
 		additionalTime += _source.Read(cpu, op1Base10, GetInstructionRegister());
-		additionalTime += _target.ReadWithoutAdjustingAddress(cpu, op2Base10, GetInstructionRegister());
+		additionalTime += _target.ReadWithoutAdjustingAddress(cpu, op2Base10, GetInstructionRegister(), false, false, true);
 
 		// This code is based on information provided by flamewing from the following source:
 		// http://gendev.spritesmind.net/forum/viewtopic.php?p=30943#p30943

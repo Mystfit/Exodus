@@ -45,7 +45,9 @@ public:
 		{
 			if (!cpu->ExceptionDisabled(M68000::Exceptions::TrapVInstruction))
 			{
-				cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR());
+				// The next instruction is prefetched before the overflow flag is tested
+				cpu->PrefetchNextInstruction();
+				cpu->AddPendingAccessTime(cpu->PushStackFrame(cpu->GetPC(), cpu->GetSR()));
 				additionalCycles = cpu->ProcessException(M68000::Exceptions::TrapVInstruction);
 			}
 		}

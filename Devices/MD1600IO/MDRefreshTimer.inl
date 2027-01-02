@@ -28,8 +28,6 @@ void MDRefreshTimer::AdvanceTimeOrigin(double nanoseconds)
 {
 	_state.cartridgeLastRefreshStart -= nanoseconds;
 	_state.workRAMLastRefreshStart -= nanoseconds;
-	_state.lastBusCycleEnd -= nanoseconds;
-	_state.lastDelayedAccessTime -= nanoseconds;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -43,29 +41,17 @@ double MDRefreshTimer::GetAccessDelay(unsigned int location, double accessTime)
 		return 0.0;
 	}
 
-	// Our current M68000 core reports the start time of an instruction as the access time for
-	// each bus cycle within the instruction, and only adds the delays we've returned. If that's
-	// the case for this access, the bus cycle begins when the last one has ended. Note that we
-	// can't rely on the end of the last bus cycle between instructions, because the M68000
-	// core performs an additional prefetch when a branch is taken, which doesn't occur on the
-	// real processor. We would get further ahead of the actual time with each branch.
-	bool accessIsWithinSameInstruction = (GetClockCyclesSince(_state.lastDelayedAccessTime, accessTime) <= 0.0);
-	double busCycleStart = accessIsWithinSameInstruction? _state.lastBusCycleEnd: accessTime;
-
 	double delayInClockCycles = 0.0;
 	if (location <= CartridgeRegionEnd)
 	{
-		delayInClockCycles = GetCartridgeDelayInClockCycles(busCycleStart);
+		delayInClockCycles = GetCartridgeDelayInClockCycles(accessTime);
 	}
 	else if (location >= WorkRAMRegionStart)
 	{
-		delayInClockCycles = GetWorkRAMDelayInClockCycles(busCycleStart);
+		delayInClockCycles = GetWorkRAMDelayInClockCycles(accessTime);
 	}
 
-	double delay = delayInClockCycles * _clockPeriod;
-	_state.lastBusCycleEnd = busCycleStart + delay + (BusCycleLength * _clockPeriod);
-	_state.lastDelayedAccessTime = accessTime + delay;
-	return delay;
+	return delayInClockCycles * _clockPeriod;
 }
 
 //----------------------------------------------------------------------------------------------------------------------

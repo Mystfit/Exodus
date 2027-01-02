@@ -301,7 +301,7 @@ void M68000::Initialize()
 	_pc = 0xFFFFFFFF;
 	_ssp = 0xFFFFFFFF;
 	_usp = 0xFFFFFFFF;
-	_wordIsPrefetched = false;
+	EmptyPrefetchQueue(_pc);
 	_powerOnDelayPending = true;
 
 	// Abandon currently pending interrupts, and restore normal processor state
@@ -442,6 +442,8 @@ ExecuteTime M68000::ProcessException(Exceptions vector)
 	SetPC(M68000Long(vectorOffset));
 	if (vector == Exceptions::Reset)
 	{
+		static const unsigned int resetIdleTime = 14;
+		AddBusIdleTime(resetIdleTime);
 		ClearCallStack();
 		SetSR_IPM(7);
 		M68000Long newSSP;
@@ -460,6 +462,15 @@ ExecuteTime M68000::ProcessException(Exceptions vector)
 	PushCallStack(oldPC.GetData(), interruptVector.GetData(), oldPC.GetData(), L"Exception", true);
 	SetPC(interruptVector);
 	SetProcessorState(State::Normal);
+
+	// Fill the prefetch queue from the exception handler
+	if (!_group0ExceptionPending)
+	{
+		static const unsigned int idleTimeBetweenPrefetches = 2;
+		PrefetchBranchTarget(interruptVector);
+		AddBusIdleTime(idleTimeBetweenPrefetches);
+		PrefetchNextInstruction();
+	}
 	return GetExceptionProcessingTime(vector);
 }
 
@@ -645,6 +656,8 @@ double M68000::ExecuteStep()
 {
 	unsigned int cyclesExecuted = 1;
 	double additionalTime = 0;
+	_busClockCycles = 0;
+	_busDelayTime = 0.0;
 
 	// If we have any pending line state changes waiting, apply any which we have now
 	// reached.
@@ -762,11 +775,13 @@ double M68000::ExecuteStep()
 		{
 			// Push a dummy group 0 exception stack frame. It's not really possible to give
 			// real data here, since a real exception didn't occur.
+			AddBusIdleTime(ExceptionIdleTime);
 			additionalTime += PushStackFrame(GetPC(), GetSR(), 0, 0, false, false, GetFunctionCode(true));
 		}
 		else
 		{
 			// Push a group 1/2 exception stack frame
+			AddBusIdleTime(ExceptionIdleTime);
 			additionalTime += PushStackFrame(GetPC(), GetSR(), false);
 		}
 
@@ -783,6 +798,7 @@ double M68000::ExecuteStep()
 		{
 			if (_group0Vector != Exceptions::Reset)
 			{
+				AddBusIdleTime(ExceptionIdleTime);
 				additionalTime += PushStackFrame(_group0PC, _group0SR, _group0InstructionRegister, _group0Address, _group0ReadWriteFlag, _group0InstructionFlag, _group0FunctionCode);
 			}
 			cyclesExecuted = ProcessException(_group0Vector).cycles;
@@ -840,12 +856,21 @@ double M68000::ExecuteStep()
 		M68000Long interruptCycleAddress = 0xFFFFFFFF;
 		interruptCycleAddress.SetDataSegment(1, 3, _interruptPendingLevel);
 
+		// The interrupt acknowledge cycle begins after 6 idle clock cycles, and the bus cycle
+		// which writes the lower word of the PC to the stack. Note that we write the entire
+		// stack frame after the interrupt acknowledge cycle instead. The real processor has 4
+		// idle clock cycles at that point, so the last write is made at the correct time.
+		//##TODO## Write the lower word of the PC before the interrupt acknowledge cycle
+		static const unsigned int interruptAcknowledgeCycleStartTime = 10;
+		AdvanceBusTimeTo(interruptAcknowledgeCycleStartTime);
+		double interruptAcknowledgeTime = GetNextBusCycleStartTime();
+
 		// Attempt to read the interrupt vector number from the bus by performing an
 		// interrupt acknowledge cycle.
 		_autoVectorPendingInterrupt = false;
 		M68000Word interruptVectorNumberAsWord = 0;
 		CalculateCELineStateContext ceLineStateContext(FunctionCode::CPUSpace, true, true, true, false, false);
-		IBusInterface::AccessResult accessResult = _memoryBus->ReadMemory(interruptCycleAddress.GetData(), interruptVectorNumberAsWord, GetDeviceContext(), GetCurrentTimesliceProgress(), 0, (void*)&ceLineStateContext);
+		IBusInterface::AccessResult accessResult = _memoryBus->ReadMemory(interruptCycleAddress.GetData(), interruptVectorNumberAsWord, GetDeviceContext(), interruptAcknowledgeTime, 0, (void*)&ceLineStateContext);
 
 		// Mask the resulting interrupt vector number to a single byte. According to the
 		// M68000 users manual, section 5.1.4, the M68000 does perform a 16-bit read for
@@ -872,7 +897,7 @@ double M68000::ExecuteStep()
 			// Calculate the delay time between when we began the interrupt acknowledge
 			// cycle, and when the VPA line was asserted, and use this as the execution
 			// delay time.
-			accessResult.executionTime = _autoVectorPendingInterruptChangeTime - GetCurrentTimesliceProgress();
+			accessResult.executionTime = _autoVectorPendingInterruptChangeTime - interruptAcknowledgeTime;
 		}
 		else if (!accessResult.deviceReplied)
 		{
@@ -896,6 +921,7 @@ double M68000::ExecuteStep()
 
 		// Add any additional time from the memory read operation to the execution time
 		additionalTime += accessResult.executionTime;
+		AddBusCycleTime(accessResult.executionTime);
 
 		// Process the interrupt
 		if (!ExceptionDisabled(interruptVectorNumber))
@@ -914,12 +940,21 @@ double M68000::ExecuteStep()
 		RecordTrace(GetPC().GetData(), _currentCycle, _currentTime);
 		CheckExecution(GetPC().GetData());
 
-		M68000Word opcode = _prefetchedWord;
-		if (!_wordIsPrefetched || (_prefetchedWordAddress != GetPC()))
+		// Ensure the prefetch queue has been filled from the current location. This is normally
+		// done while the previous instruction is being executed, so we only need to do it here
+		// if the PC was changed by something else, such as the debugger. We don't count the time
+		// these bus cycles take in this case.
+		if (_prefetchQueueAddress != GetPC())
 		{
-			additionalTime += ReadMemory(GetPC(), opcode, GetFunctionCode(false), GetPC(), false, 0, false, false);
+			EmptyPrefetchQueue(GetPC());
 		}
-		_wordIsPrefetched = false;
+		while (_prefetchQueueWordCount < PrefetchQueueSize)
+		{
+			FetchPrefetchQueueWord();
+		}
+		_busClockCycles = 0;
+
+		M68000Word opcode = TakePrefetchQueueWord();
 		const M68000Instruction* nextOpcodeType = _opcodeTable.GetInstruction(opcode.GetData());
 		if (nextOpcodeType == 0)
 		{
@@ -935,6 +970,7 @@ double M68000::ExecuteStep()
 			}
 			if (!ExceptionDisabled(exception))
 			{
+				AddBusIdleTime(ExceptionIdleTime);
 				additionalTime += PushStackFrame(GetPC(), GetSR(), false);
 				cyclesExecuted = ProcessException(exception).cycles;
 			}
@@ -948,6 +984,7 @@ double M68000::ExecuteStep()
 			{
 				// Generate a privilege violation if the instruction is privileged and
 				// we're not in supervisor mode.
+				AddBusIdleTime(ExceptionIdleTime);
 				additionalTime += PushStackFrame(GetPC(), GetSR(), false);
 				cyclesExecuted = ProcessException(Exceptions::PrivilegeViolation).cycles;
 			}
@@ -964,22 +1001,11 @@ double M68000::ExecuteStep()
 				// Record this code location to assist in disassembly
 				AddDisassemblyAddressInfoCode(GetPC().GetData(), nextOpcode->GetInstructionSize());
 
-				// We read the next data word here, just to try and get the right data
-				// stored as the last data to move through the data bus. We don't have
-				// correct support for the prefetch pipeline currently, which would
-				// normally have read an instruction word or two ahead. In the case of
-				// reads from devices which don't assert all the data lines, the last data
-				// to move over the bus is exposed, so we try and simulate that here.
-				// Correct support will require implementing accurate instruction decoding
-				// stages, as well as correct prefetch support.
-				_wordIsPrefetched = true;
-				_prefetchedWordAddress = GetPC() + nextOpcode->GetInstructionSize();
-				additionalTime += ReadMemory(_prefetchedWordAddress, _prefetchedWord, GetFunctionCode(false), GetPC(), false, 0, false, false);
-
 				// Execute the instruction
 				ExecuteTime opcodeExecuteTime = nextOpcode->M68000Execute(this, GetPC());
 				cyclesExecuted = opcodeExecuteTime.cycles;
 				additionalTime += opcodeExecuteTime.additionalTime;
+				CompletePrefetchAfterInstruction(cyclesExecuted);
 
 				// Generate a trace exception if we were in trace mode before executing
 				// the instruction, and a group 0 exception hasn't occurred. Note that we
@@ -990,6 +1016,7 @@ double M68000::ExecuteStep()
 				// internally, but this implementation should have identical behaviour.
 				if (trace && !_group0ExceptionPending && !ExceptionDisabled(Exceptions::Trace))
 				{
+					AdvanceBusTimeTo(cyclesExecuted + ExceptionIdleTime);
 					additionalTime += PushStackFrame(GetPC(), GetSR(), false);
 					cyclesExecuted += ProcessException(Exceptions::Trace).cycles;
 				}
@@ -1029,9 +1056,12 @@ void M68000::ExecuteRollback()
 	_sr = _bsr;
 	_processorState = _bprocessorState;
 	_lastReadBusData = _blastReadBusData;
-	_wordIsPrefetched = _bwordIsPrecached;
-	_prefetchedWord = _bprefetchedWord;
-	_prefetchedWordAddress = _bprefetchedWordAddress;
+	for (unsigned int i = 0; i < PrefetchQueueSize; ++i)
+	{
+		_prefetchQueue[i] = _bprefetchQueue[i];
+	}
+	_prefetchQueueAddress = _bprefetchQueueAddress;
+	_prefetchQueueWordCount = _bprefetchQueueWordCount;
 	_powerOnDelayPending = _bpowerOnDelayPending;
 
 	for (unsigned int i = 0; i < AddressRegCount - 1; ++i)
@@ -1090,9 +1120,12 @@ void M68000::ExecuteCommit()
 	_bsr = _sr;
 	_bprocessorState = _processorState;
 	_blastReadBusData = _lastReadBusData;
-	_bwordIsPrecached = _wordIsPrefetched;
-	_bprefetchedWord = _prefetchedWord;
-	_bprefetchedWordAddress = _prefetchedWordAddress;
+	for (unsigned int i = 0; i < PrefetchQueueSize; ++i)
+	{
+		_bprefetchQueue[i] = _prefetchQueue[i];
+	}
+	_bprefetchQueueAddress = _prefetchQueueAddress;
+	_bprefetchQueueWordCount = _prefetchQueueWordCount;
 	_bpowerOnDelayPending = _powerOnDelayPending;
 
 	for (unsigned int i = 0; i < AddressRegCount - 1; ++i)
@@ -1914,6 +1947,170 @@ void M68000::TriggerExternalReset(double resetTimeBegin, double resetTimeEnd)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+// Bus timing functions
+//----------------------------------------------------------------------------------------------------------------------
+// Instructions are executed in a single step, but the bus cycles they perform are spread over
+// the time the instruction takes. We keep track of the time within the instruction here, so
+// that each access is made at the time it occurs on the real processor. Each bus cycle moves
+// the time forward. Any time in between where the bus isn't used needs to be added by the
+// instruction.
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::AddBusIdleTime(unsigned int clockCycles)
+{
+	_busClockCycles += clockCycles;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::AdvanceBusTimeTo(unsigned int clockCyclesSinceStart)
+{
+	_busClockCycles = (_busClockCycles < clockCyclesSinceStart)? clockCyclesSinceStart: _busClockCycles;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+double M68000::GetNextBusCycleStartTime() const
+{
+	return GetCurrentTimesliceProgress() + CalculateExecutionTime(_busClockCycles) + _busDelayTime;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::AddBusCycleTime(double delayTime)
+{
+	_busClockCycles += BusCycleLength;
+	_busDelayTime += delayTime;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Prefetch functions
+//----------------------------------------------------------------------------------------------------------------------
+// The M68000 reads two words ahead of the instruction it's executing. Each time an instruction
+// uses a word, another one is read from memory. The order and times of the bus cycles within
+// each instruction are based on the test data at https://github.com/SingleStepTests/m68000
+//##TODO## Confirm the times with hardware tests. The test data was generated by an emulator.
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::EmptyPrefetchQueue(const M68000Long& location)
+{
+	_prefetchQueueAddress = location;
+	_prefetchQueueWordCount = 0;
+	_extensionWordFetchPending = false;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::FetchPrefetchQueueWord()
+{
+	M68000Long location = _prefetchQueueAddress + (_prefetchQueueWordCount * _prefetchQueue[0].GetByteSize());
+	AddPendingAccessTime(ReadMemory(location, _prefetchQueue[_prefetchQueueWordCount], GetFunctionCode(true), GetPC(), false, 0, false, false));
+	++_prefetchQueueWordCount;
+	_extensionWordFetchPending = false;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+M68000Word M68000::TakePrefetchQueueWord()
+{
+	M68000Word result = _prefetchQueue[0];
+	for (unsigned int i = 1; i < _prefetchQueueWordCount; ++i)
+	{
+		_prefetchQueue[i - 1] = _prefetchQueue[i];
+	}
+	--_prefetchQueueWordCount;
+	_prefetchQueueAddress += result.GetByteSize();
+	return result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::ReadExtensionData(const M68000Long& location, Data& data, bool transparent)
+{
+	// Byte data is stored in the lower half of an extension word
+	M68000Long dataLocation = (data.GetBitCount() == BITCOUNT_BYTE)? location + 1: location;
+	if (transparent)
+	{
+		ReadMemoryTransparent(dataLocation, data, GetFunctionCode(true), false, false);
+		return;
+	}
+
+	// Take the data from the prefetch queue. Note that the bus cycle which replaces the last
+	// word we've taken isn't performed yet. If the word was the displacement for a branch, it
+	// never will be.
+	unsigned int extensionWordCount = (data.GetBitCount() == BITCOUNT_LONG)? 2: 1;
+	M68000Long extensionData;
+	for (unsigned int i = 0; i < extensionWordCount; ++i)
+	{
+		if (_prefetchQueueWordCount == 0)
+		{
+			FetchPrefetchQueueWord();
+		}
+		extensionData <<= BITCOUNT_WORD;
+		extensionData.SetLowerBits(TakePrefetchQueueWord());
+		_extensionWordFetchPending = true;
+	}
+	data = extensionData.GetLowerBits(data.GetBitCount());
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::CompleteExtensionWordFetch()
+{
+	if (_extensionWordFetchPending)
+	{
+		FetchPrefetchQueueWord();
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::PostponeExtensionWordFetch()
+{
+	// The word is still read when the next instruction is prefetched, unless the current
+	// instruction branches to another location.
+	_extensionWordFetchPending = false;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::PrefetchNextInstruction()
+{
+	while (_prefetchQueueWordCount < PrefetchQueueSize)
+	{
+		FetchPrefetchQueueWord();
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::PrefetchBranchTarget(const M68000Long& location)
+{
+	EmptyPrefetchQueue(location);
+	FetchPrefetchQueueWord();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::RestartPrefetch(const M68000Long& location, unsigned int idleClockCycles)
+{
+	// Instructions which change the status register read the words which follow them again,
+	// because they can switch between supervisor and user mode.
+	CompleteExtensionWordFetch();
+	AddBusIdleTime(idleClockCycles);
+	EmptyPrefetchQueue(location);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void M68000::CompletePrefetchAfterInstruction(unsigned int cyclesExecuted)
+{
+	// If an address error or bus error occurred, the queue will be filled from the exception
+	// handler. If the processor has been stopped, no more words are read until an interrupt
+	// occurs.
+	if (_group0ExceptionPending || (_processorState == State::Stopped))
+	{
+		return;
+	}
+
+	// If the instruction branched to another location, both words are read from there, and the
+	// instruction ends when the second word has been read.
+	if (_prefetchQueueAddress != GetPC())
+	{
+		static const unsigned int prefetchTime = PrefetchQueueSize * BusCycleLength;
+		EmptyPrefetchQueue(GetPC());
+		AdvanceBusTimeTo((cyclesExecuted > prefetchTime)? cyclesExecuted - prefetchTime: 0);
+	}
+	PrefetchNextInstruction();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 // Memory access functions
 //----------------------------------------------------------------------------------------------------------------------
 M68000::FunctionCode M68000::GetFunctionCode(bool programReference) const
@@ -1939,8 +2136,9 @@ void M68000::AddPendingAccessTime(double accessTime)
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-IBusInterface::AccessResult M68000::PerformReadBusCycle(unsigned int location, Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext)
+IBusInterface::AccessResult M68000::PerformReadBusCycle(unsigned int location, Data& data, CalculateCELineStateContext& ceLineStateContext)
 {
+	double accessTime = GetNextBusCycleStartTime() + CalculateExecutionTime(BusCycleReadTime);
 	_dataTransferAcknowledgeDelayed = false;
 	IBusInterface::AccessResult result = _memoryBus->ReadMemory(location, data, GetDeviceContext(), accessTime, 0, (void*)&ceLineStateContext);
 
@@ -1950,12 +2148,14 @@ IBusInterface::AccessResult M68000::PerformReadBusCycle(unsigned int location, D
 	{
 		result.executionTime += _dataTransferAcknowledgeTime - accessTime;
 	}
+	AddBusCycleTime(result.executionTime);
 	return result;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-IBusInterface::AccessResult M68000::PerformWriteBusCycle(unsigned int location, const Data& data, double accessTime, CalculateCELineStateContext& ceLineStateContext)
+IBusInterface::AccessResult M68000::PerformWriteBusCycle(unsigned int location, const Data& data, CalculateCELineStateContext& ceLineStateContext)
 {
+	double accessTime = GetNextBusCycleStartTime() + CalculateExecutionTime(BusCycleWriteTime);
 	_dataTransferAcknowledgeDelayed = false;
 	IBusInterface::AccessResult result = _memoryBus->WriteMemory(location, data, GetDeviceContext(), accessTime, 0, (void*)&ceLineStateContext);
 
@@ -1965,6 +2165,7 @@ IBusInterface::AccessResult M68000::PerformWriteBusCycle(unsigned int location, 
 	{
 		result.executionTime += _dataTransferAcknowledgeTime - accessTime;
 	}
+	AddBusCycleTime(result.executionTime);
 	return result;
 }
 
@@ -2023,7 +2224,7 @@ double M68000::ReadMemory(const M68000Long& location, Data& data, FunctionCode c
 				M68000Word temp;
 				bool odd = location.Odd();
 				CalculateCELineStateContext ceLineStateContext(code, !odd, odd, true, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = PerformReadBusCycle(location.GetDataSegment(0, 24) & ~0x1, temp, GetCurrentTimesliceProgress(), ceLineStateContext);
+				result = PerformReadBusCycle(location.GetDataSegment(0, 24) & ~0x1, temp, ceLineStateContext);
 				if (!result.accessMaskUsed)
 				{
 					_lastReadBusData = temp;
@@ -2046,7 +2247,7 @@ double M68000::ReadMemory(const M68000Long& location, Data& data, FunctionCode c
 			{
 				M68000Word temp;
 				CalculateCELineStateContext ceLineStateContext(code, true, true, true, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = PerformReadBusCycle(location.GetDataSegment(0, 24), temp, GetCurrentTimesliceProgress(), ceLineStateContext);
+				result = PerformReadBusCycle(location.GetDataSegment(0, 24), temp, ceLineStateContext);
 				if (!result.accessMaskUsed)
 				{
 					_lastReadBusData = temp;
@@ -2064,8 +2265,8 @@ double M68000::ReadMemory(const M68000Long& location, Data& data, FunctionCode c
 				M68000Word temp2;
 				IBusInterface::AccessResult result2;
 				CalculateCELineStateContext ceLineStateContext(code, true, true, true, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = PerformReadBusCycle(location.GetDataSegment(0, 24), temp1, GetCurrentTimesliceProgress(), ceLineStateContext);
-				result2 = PerformReadBusCycle((location + 2).GetDataSegment(0, 24), temp2, GetCurrentTimesliceProgress() + result.executionTime, ceLineStateContext);
+				result = PerformReadBusCycle(location.GetDataSegment(0, 24), temp1, ceLineStateContext);
+				result2 = PerformReadBusCycle((location + 2).GetDataSegment(0, 24), temp2, ceLineStateContext);
 				if (!result.accessMaskUsed)
 				{
 					_lastReadBusData = temp1;
@@ -2214,19 +2415,19 @@ double M68000::WriteMemory(const M68000Long& location, const Data& data, Functio
 				if (location.Odd())
 				{
 					CalculateCELineStateContext ceLineStateContext(code, false, true, false, rmwCycleInProgress, rmwCycleFirstOperation);
-					result = PerformWriteBusCycle(location.GetDataSegment(0, 24) & ~0x1, tempData, GetCurrentTimesliceProgress(), ceLineStateContext);
+					result = PerformWriteBusCycle(location.GetDataSegment(0, 24) & ~0x1, tempData, ceLineStateContext);
 				}
 				else
 				{
 					CalculateCELineStateContext ceLineStateContext(code, true, false, false, rmwCycleInProgress, rmwCycleFirstOperation);
-					result = PerformWriteBusCycle(location.GetDataSegment(0, 24), tempData, GetCurrentTimesliceProgress(), ceLineStateContext);
+					result = PerformWriteBusCycle(location.GetDataSegment(0, 24), tempData, ceLineStateContext);
 				}
 				break;
 			}
 		case BITCOUNT_WORD:
 			{
 				CalculateCELineStateContext ceLineStateContext(code, true, true, false, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = PerformWriteBusCycle(location.GetDataSegment(0, 24), M68000Word(data), GetCurrentTimesliceProgress(), ceLineStateContext);
+				result = PerformWriteBusCycle(location.GetDataSegment(0, 24), M68000Word(data), ceLineStateContext);
 				break;
 			}
 		case BITCOUNT_LONG:
@@ -2235,8 +2436,8 @@ double M68000::WriteMemory(const M68000Long& location, const Data& data, Functio
 				M68000Word word2(data.GetLowerBits(BITCOUNT_WORD));
 				IBusInterface::AccessResult result2;
 				CalculateCELineStateContext ceLineStateContext(code, true, true, false, rmwCycleInProgress, rmwCycleFirstOperation);
-				result = PerformWriteBusCycle(location.GetDataSegment(0, 24), word1, GetCurrentTimesliceProgress(), ceLineStateContext);
-				result2 = PerformWriteBusCycle((location + 2).GetDataSegment(0, 24), word2, GetCurrentTimesliceProgress() + result.executionTime, ceLineStateContext);
+				result = PerformWriteBusCycle(location.GetDataSegment(0, 24), word1, ceLineStateContext);
+				result2 = PerformWriteBusCycle((location + 2).GetDataSegment(0, 24), word2, ceLineStateContext);
 				result.busError |= result2.busError;
 				result.executionTime += result2.executionTime;
 				break;
@@ -2928,9 +3129,12 @@ void M68000::LoadState(IHierarchicalStorageNode& node)
 
 				else if (registerName == L"LastReadBusData")	_lastReadBusData = (*i)->ExtractHexData<unsigned int>();
 				else if (registerName == L"ProcessorState")	_processorState = (State)(*i)->ExtractHexData<unsigned int>();
-				else if (registerName == L"WordIsPrefetched")	_wordIsPrefetched = (*i)->ExtractData<bool>();
-				else if (registerName == L"PrefetchedWord")	_prefetchedWord = (*i)->ExtractHexData<unsigned int>();
-				else if (registerName == L"PrefetchedWordAddress")	_prefetchedWordAddress = (*i)->ExtractHexData<unsigned int>();
+				// Note that savestates from before we had a prefetch queue contain a single word
+				else if (registerName == L"WordIsPrefetched")	_prefetchQueueWordCount = (*i)->ExtractData<bool>()? 1: 0;
+				else if (registerName == L"PrefetchedWordCount")	_prefetchQueueWordCount = (*i)->ExtractData<unsigned int>();
+				else if (registerName == L"PrefetchedWord")	_prefetchQueue[0] = (*i)->ExtractHexData<unsigned int>();
+				else if (registerName == L"PrefetchedWord2")	_prefetchQueue[1] = (*i)->ExtractHexData<unsigned int>();
+				else if (registerName == L"PrefetchedWordAddress")	_prefetchQueueAddress = (*i)->ExtractHexData<unsigned int>();
 				else if (registerName == L"PowerOnDelayPending")	_powerOnDelayPending = (*i)->ExtractData<bool>();
 
 				else if (registerName == L"Group0ExceptionPending")	_group0ExceptionPending = (*i)->ExtractData<bool>();
@@ -3053,9 +3257,10 @@ void M68000::SaveState(IHierarchicalStorageNode& node) const
 
 	node.CreateChildHex(L"Register", _lastReadBusData.GetData(), _lastReadBusData.GetHexCharCount()).CreateAttribute(L"name", L"LastReadBusData");
 	node.CreateChildHex(L"Register", (unsigned int)_processorState, 1).CreateAttribute(L"name", L"ProcessorState");
-	node.CreateChild(L"Register", _wordIsPrefetched).CreateAttribute(L"name", L"WordIsPrefetched");
-	node.CreateChildHex(L"Register", _prefetchedWord.GetData(), _prefetchedWord.GetHexCharCount()).CreateAttribute(L"name", L"PrefetchedWord");
-	node.CreateChildHex(L"Register", _prefetchedWordAddress.GetData(), _prefetchedWordAddress.GetHexCharCount()).CreateAttribute(L"name", L"PrefetchedWordAddress");
+	node.CreateChild(L"Register", _prefetchQueueWordCount).CreateAttribute(L"name", L"PrefetchedWordCount");
+	node.CreateChildHex(L"Register", _prefetchQueue[0].GetData(), _prefetchQueue[0].GetHexCharCount()).CreateAttribute(L"name", L"PrefetchedWord");
+	node.CreateChildHex(L"Register", _prefetchQueue[1].GetData(), _prefetchQueue[1].GetHexCharCount()).CreateAttribute(L"name", L"PrefetchedWord2");
+	node.CreateChildHex(L"Register", _prefetchQueueAddress.GetData(), _prefetchQueueAddress.GetHexCharCount()).CreateAttribute(L"name", L"PrefetchedWordAddress");
 	node.CreateChild(L"Register", _powerOnDelayPending).CreateAttribute(L"name", L"PowerOnDelayPending");
 
 	node.CreateChild(L"Register", _group0ExceptionPending).CreateAttribute(L"name", L"Group0ExceptionPending");

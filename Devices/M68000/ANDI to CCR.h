@@ -50,6 +50,8 @@ public:
 
 		// Perform the operation
 		additionalTime += _source.Read(cpu, op1, GetInstructionRegister());
+		static const unsigned int operationTime = 8;
+		cpu->RestartPrefetch(location + GetInstructionSize(), operationTime);
 		op2 = cpu->GetCCR();
 		result = op1 & op2;
 		cpu->SetCCR(result);

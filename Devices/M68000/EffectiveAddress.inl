@@ -87,7 +87,7 @@ void EffectiveAddress::BuildAddressIndirectDisplace(Bitcount size, const M68000L
 	_reg = reg;
 
 	_displacement.Resize(BITCOUNT_WORD);
-	cpu->AddPendingAccessTime(cpu->ReadMemory(location, _displacement, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
+	cpu->ReadExtensionData(location, _displacement, transparent);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -99,7 +99,7 @@ void EffectiveAddress::BuildAddressIndirectIndex(Bitcount size, const M68000Long
 	_reg = reg;
 
 	M68000Word temp;
-	cpu->AddPendingAccessTime(cpu->ReadMemory(location, temp, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
+	cpu->ReadExtensionData(location, temp, transparent);
 
 	//	-----------------------------------------------------------------
 	//	|15 |14 |13 |12 |11 |10 | 9 | 8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
@@ -128,7 +128,7 @@ void EffectiveAddress::BuildAbsoluteAddressWord(Bitcount size, const M68000Long&
 	_mode = Mode::ABSWord;
 
 	_address.Resize(BITCOUNT_WORD);
-	cpu->AddPendingAccessTime(cpu->ReadMemory(location, _address, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
+	cpu->ReadExtensionData(location, _address, transparent);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -139,7 +139,7 @@ void EffectiveAddress::BuildAbsoluteAddressLong(Bitcount size, const M68000Long&
 	_mode = Mode::ABSLong;
 
 	_address.Resize(BITCOUNT_LONG);
-	cpu->AddPendingAccessTime(cpu->ReadMemory(location, _address, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
+	cpu->ReadExtensionData(location, _address, transparent);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -157,7 +157,7 @@ void EffectiveAddress::BuildPCIndirectDisplace(Bitcount size, const M68000Long& 
 	_savedPC = location;
 
 	_displacement.Resize(BITCOUNT_WORD);
-	cpu->AddPendingAccessTime(cpu->ReadMemory(location, _displacement, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
+	cpu->ReadExtensionData(location, _displacement, transparent);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -175,7 +175,7 @@ void EffectiveAddress::BuildPCIndirectIndex(Bitcount size, const M68000Long& loc
 	_savedPC = location;
 
 	M68000Word temp;
-	cpu->AddPendingAccessTime(cpu->ReadMemory(location, temp, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
+	cpu->ReadExtensionData(location, temp, transparent);
 
 	//	-----------------------------------------------------------------
 	//	|15 |14 |13 |12 |11 |10 | 9 | 8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
@@ -205,12 +205,7 @@ void EffectiveAddress::BuildImmediateData(Bitcount size, const M68000Long& locat
 	_dataSignExtended = signExtended;
 
 	_data.Resize(_size);
-	M68000Long tempLocation = location;
-	if (_size == BITCOUNT_BYTE)
-	{
-		tempLocation += 1;
-	}
-	cpu->AddPendingAccessTime(cpu->ReadMemory(tempLocation, _data, cpu->GetFunctionCode(true), transparent, location, false, instructionRegister, false, false));
+	cpu->ReadExtensionData(location, _data, transparent);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -305,6 +300,18 @@ ExecuteTime EffectiveAddress::DecodeTime()
 EffectiveAddress::Mode EffectiveAddress::GetAddressMode() const
 {
 	return _mode;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool EffectiveAddress::IsInMemory() const
+{
+	return (_mode != Mode::DataRegDirect) && (_mode != Mode::AddRegDirect) && (_mode != Mode::Immediate);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool EffectiveAddress::UsesIndexRegister() const
+{
+	return (_mode == Mode::AddRegIndirectIndex8Bit) || (_mode == Mode::PCIndirectIndex8Bit);
 }
 
 } // Close namespace M68000
