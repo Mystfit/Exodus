@@ -221,6 +221,15 @@ public:
 		additionalTime += _source.Read(cpu, result, GetInstructionRegister());
 		DecodeTarget(cpu, location + GetInstructionSize() - _target.ExtensionSize(), GetInstructionRegister(), false);
 
+		// The interrupt level is sampled one bus cycle before the last prefetch for these
+		// combinations
+		EffectiveAddress::Mode targetMode = _target.GetAddressMode();
+		bool longWriteFromRegister = (_size == BITCOUNT_LONG) && !_source.IsInMemory() && ((targetMode == EffectiveAddress::Mode::AddRegIndirect) || (targetMode == EffectiveAddress::Mode::AddRegIndirectDisplace) || (targetMode == EffectiveAddress::Mode::AddRegIndirectIndex8Bit));
+		if ((targetMode == EffectiveAddress::Mode::AddRegIndirectPostInc) || longWriteFromRegister)
+		{
+			cpu->SetInterruptSampleLeadTime(M68000::BusCycleLength);
+		}
+
 		// Note that the next instruction is prefetched after the result has been written,
 		// unless the destination address is pre-decremented.
 		if (_target.UsesIndexRegister())

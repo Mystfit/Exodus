@@ -215,6 +215,7 @@ public:
 	// Bus timing functions
 	void AddBusIdleTime(unsigned int clockCycles);
 	void AdvanceBusTimeTo(unsigned int clockCyclesSinceStart);
+	void SetInterruptSampleLeadTime(unsigned int clockCycles);
 
 	// Prefetch functions
 	void ReadExtensionData(const M68000Long& location, Data& data, bool transparent);
@@ -305,7 +306,7 @@ private:
 
 private:
 	// Line functions
-	void ApplyLineStateChange(LineID targetLine, const Data& lineData, std::unique_lock<std::mutex>& lock);
+	void ApplyLineStateChange(LineID targetLine, const Data& lineData, double changeTime, std::unique_lock<std::mutex>& lock);
 
 	// Clock source functions
 	void ApplyClockStateChange(ClockID targetClock, double clockRate);
@@ -343,6 +344,10 @@ private:
 	// data when the strobes are negated, so the write has taken effect when the cycle ends.
 	static const unsigned int BusCycleReadTime = 3;
 	static const unsigned int BusCycleWriteTime = 4;
+
+	// The number of clock cycles a change to the IPL lines takes to pass through the input
+	// synchronizer, before the new interrupt level can be sampled
+	static const unsigned int InterruptSynchronizationTime = 1;
 
 	// The number of words which are read ahead of the current instruction
 	static const unsigned int PrefetchQueueSize = 2;
@@ -497,6 +502,14 @@ private:
 	bool _bgLineState;
 	bool _forceInterrupt;
 	unsigned int _interruptPendingLevel;
+
+	// The interrupt level is sampled once per instruction, before it has finished. An interrupt
+	// which occurs after that time is taken after the next instruction.
+	unsigned int _interruptSampledLevel = 0;
+	unsigned int _binterruptSampledLevel = 0;
+	double _interruptSampleTime = 0;
+	double _binterruptSampleTime = 0;
+	unsigned int _interruptSampleLeadTime = 0;
 	bool _bresetLineState;
 	bool _bhaltLineState;
 	bool _bbrLineState;

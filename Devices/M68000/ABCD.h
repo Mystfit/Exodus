@@ -49,6 +49,11 @@ public:
 	virtual ExecuteTime M68000Execute(M68000* cpu, const M68000Long& location) const
 	{
 		double additionalTime = 0;
+		if (_target.IsInMemory())
+		{
+			static const unsigned int interruptSampleLeadTime = 6;
+			cpu->SetInterruptSampleLeadTime(interruptSampleLeadTime);
+		}
 		M68000Byte op1Base10;
 		M68000Byte op2Base10;
 

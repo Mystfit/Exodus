@@ -81,6 +81,11 @@ public:
 	virtual ExecuteTime M68000Execute(M68000* cpu, const M68000Long& location) const
 	{
 		double additionalTime = 0;
+		if (!_memoryTarget)
+		{
+			static const unsigned int interruptSampleLeadTime = 6;
+			cpu->SetInterruptSampleLeadTime(interruptSampleLeadTime);
+		}
 		cpu->CompleteExtensionWordFetch();
 		if (_memoryTarget)
 		{
