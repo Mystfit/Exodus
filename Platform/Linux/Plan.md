@@ -374,7 +374,7 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
 - [x] **Direct color DMA isn't steady.** The picture moved up to 8 pixels sideways between frames, because the 68000 made all the bus accesses
       of an instruction at the time it started. It's steady now that each access has its own time.
 - [x] **Delay the 68000 when memory is refreshed.** The bus arbiter has a timer for the cartridge and one for work RAM, and delays the 68000
-      with its DTACK line. The rules match all 923 bus cycles in a recording from a real console. The 68000 is 2.1% slower in Sonic 3, and
+      with its DTACK line. The rules match four recordings from a real console. The 68000 is 2.1% slower in Sonic 3, and
       measurements on a console were 1.5 to 3.7%. Still unknown: how refresh behaves during DMA, and on other models of the console.
       The emulator is about 5% slower. This changes the timing of every game on all platforms.
 - [x] **Fix three errors in the timing of the 68000.** The delays were lost when it read extension words and exception vectors. `TST` didn't
@@ -391,7 +391,7 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
       All documented instructions except `IN` and `OUT` now have the length in the SingleStepTests data.
 - [x] **Release the Z80 bus at the end of a machine cycle** instead of an instruction. The music player of Titan Overdrive 2 relies on this. Its
       scenes now appear within 3 frames of BlastEm, and were up to 159 frames early. The emulator is about 3% slower.
-- [ ] **Stray dots in the picture at the water line in Sonic 3.** Its handler (`HInt3` in the public disassembly) writes three colors per line. At
+- [x] **Stray dots in the picture at the water line in Sonic 3.** Its handler (`HInt3` in the public disassembly) writes three colors per line. At
       the end of a line, the VDP accepts them at pixels 307 and 309, then twice where they're hidden, then at pixel 5 of the next line, then
       at pixel 21, counting from the left border. One column in the left border is therefore correct. Dots at 307 and 309 mean that the
       writes are too early, and dots at 21 mean that they're too late. In a state saved at the first water of Angel Island, each frame has:
@@ -403,12 +403,13 @@ Run-ahead would need two frames in the time of one, so it has to wait for stage 
       | With the three timing fixes | 12.5 | |
       | With the bus access times and the interrupt sampling | 0.5 | 1.0 |
       | With the Z80 bus release | 3.1 | 0 |
-      | With the change below as well, in an experiment | 0.01 | 0 |
+      | With the corrected cartridge refresh | 0 | 0 |
 
-      One cause is left. Find the exact rule, and agree on it first, because it affects every game. The refresh of the cartridge only delays an
-      access which starts within 4 clocks. The recording from a real console doesn't show if that's right, because its code never leaves the
-      bus idle. The delay loop of the handler does. With a limit of 6 clocks, the handler gains 0.7 clocks per line instead of 1.7, and the
-      dots at 307 and 309 disappear.
+      The last cause was the refresh of the cartridge. It's requested every 128 clocks, and performed with the next access to any address. That
+      access is delayed by 2 clocks if it's to the cartridge. Without an access, the refresh waits for up to 16 clocks. We used 4, which was a guess.
+      The rule comes from the circuit of the bus arbiter, as traced for Nuked MD. Three more recordings from the same page confirm it, up to 13 clocks.
+- [ ] The circuit suggests that a cartridge refresh is dropped if it's requested during a DMA. No recording shows it. It affects the first access
+      after a DMA by 2 clocks at most.
 - [ ] The Z80 doesn't implement `IN`, `OUT` and several undocumented instructions. Delays from the memory are counted in the last machine cycle of
       an instruction, which is wrong for ones like `LDI`. While it's halted, it responds after 1 clock instead of 4.
 - [ ] A Z80 write to the 68000 bus during a DMA can still cause a rollback. Titan Overdrive 2 had 20 to 40 with only the new instruction times, and
