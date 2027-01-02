@@ -2393,7 +2393,6 @@ void System::ExecuteThread()
 	_notifySystemStarted.notify_all();
 
 	// Main system loop
-	double accumulatedExecutionTime = 0;
 	PerformanceTimer timer;
 	while (!_stopSystem)
 	{
@@ -2419,20 +2418,16 @@ void System::ExecuteThread()
 		//##TODO## Make it possible to configure the maximum timeslice size
 		//##TODO## Build in heuristics to calculate the optimal maximum timeslice size
 		double systemStepTime = ExecuteSystemStepInternal(20000000.0);
-		accumulatedExecutionTime += systemStepTime;
 
 		//##DEBUG##
 		// Note that this kills performance
-//		std::wcout << std::setprecision(16) << "System Step: " << systemStepTime << '\t' << accumulatedExecutionTime << '\n';
+//		std::wcout << std::setprecision(16) << "System Step: " << systemStepTime << '\n';
 
 		// If we're running too fast (*chuckle*), delay execution until we get back in
-		// sync.
-		if (accumulatedExecutionTime >= 20000000.0)
-//		if (accumulatedExecutionTime >= 1000000000.0)
-		{
-			timer.Sync(accumulatedExecutionTime, _enableThrottling, _guiExtensionInterface.GetGlobalPreferenceShowDebugConsole());
-			accumulatedExecutionTime = 0;
-		}
+		// sync. We need to do this after every timeslice. Timeslices usually end once per
+		// video frame, so if we waited less often, several frames would be completed in
+		// quick succession, and only the last of them would be seen.
+		timer.Sync(systemStepTime, _enableThrottling, _guiExtensionInterface.GetGlobalPreferenceShowDebugConsole());
 	}
 
 	// Stop active device threads
